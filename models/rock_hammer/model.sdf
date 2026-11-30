@@ -33,13 +33,13 @@
           <specular>0.4 0.4 0.4 1</specular>
         </material>
       </visual>
-      <collision name="handle">
+      <collision name="handle_collision">
         <pose>0 0 0 0 1.5708 0</pose>
         <geometry>
           <cylinder><radius>0.015</radius><length>0.30</length></cylinder>
         </geometry>
       </collision>
-      <collision name="head">
+      <collision name="head_collision">
         <pose>0.15 0 0 0 0 0</pose>
         <geometry>
           <box><size>0.025 0.18 0.025</size></box>

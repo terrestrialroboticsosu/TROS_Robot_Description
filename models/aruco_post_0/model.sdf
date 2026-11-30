@@ -30,13 +30,13 @@
           </pbr>
         </material>
       </visual>
-      <collision name="pole">
+      <collision name="pole_collision">
         <pose>0 0 0.350 0 0 0</pose>
         <geometry>
           <cylinder><radius>0.02</radius><length>1.300</length></cylinder>
         </geometry>
       </collision>
-      <collision name="head">
+      <collision name="head_collision">
         <pose>0 0 1.100 0 0 0</pose>
         <geometry>
           <cylinder><radius>0.115</radius><length>0.2</length></cylinder>

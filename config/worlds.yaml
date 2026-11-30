@@ -1,0 +1,23 @@
+# One Gazebo world per URC 2027 mission, for
+#   ros2 launch tros_sldworks_pkg view_gazebo.launch.py world:=<name>
+# spawn: where the rover starts (yaw in radians, 0 = facing east / +x).
+# on_terrain: true puts the rover on the site terrain at its x, y (the
+# ground there is well above z = 0; see models/urc_terrain/terrain.yaml).
+# keyboard: true also starts the simulated keyboard (keyboard_sim).
+
+autonomy:
+  file: autonomy.sdf
+  spawn: {x: 0.0, y: 0.0, yaw: 0.0, on_terrain: true}
+
+delivery:
+  file: delivery.sdf
+  spawn: {x: 0.0, y: 0.0, yaw: 0.0, on_terrain: true}
+
+astrobiology:
+  file: astrobiology.sdf
+  spawn: {x: 0.0, y: 0.0, yaw: 0.0, on_terrain: true}
+
+equipment_servicing:
+  file: equipment_servicing.sdf
+  spawn: {x: -2.0, y: 0.0, z: 0.4, yaw: 0.0}
+  keyboard: true

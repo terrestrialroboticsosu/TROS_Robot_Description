@@ -16,10 +16,19 @@ and "Still open" says what was not.
   into view, and drives in to stop with its closest point 0.6 to 0.7 m from
   each post (rule: within 1 m).
 - Experimental: a lidar terrain cost layer (off by default).
+- **Equipment Servicing typing setup is simulated:** the K552 keyboard with
+  87 spring-loaded keys, the corner markers and the e-ink display, in its own
+  world. The arm does not type yet.
 - Not started: the radio link itself, the LED, returning or retracing,
   anything for the Astronaut Assistance half.
 
 ## How to run it
+
+There is one world per mission (`config/worlds.yaml`): `autonomy` (default),
+`delivery`, `astrobiology` and `equipment_servicing`. Pick one with
+`world:=`, e.g. `ros2 launch tros_sldworks_pkg view_gazebo.launch.py
+world:=equipment_servicing`. Delivery and Astrobiology are the site terrain
+with nothing on it yet.
 
 ```
 colcon build
@@ -166,7 +175,7 @@ command is given.
   there.**
 - 8% of the tile had no DEM data and was filled by interpolation.
 
-**Props** (`world/rover_world.sdf`, mirrored in `config/mission_2027.yaml`)
+**Props** (`world/autonomy.sdf`, mirrored in `config/mission_2027.yaml`)
 
 - Start at the origin. Post 0 at (110, -100) on a knoll that is steep on its
   north and east sides. Post 1 at (164, -100), behind the knoll.
@@ -271,7 +280,50 @@ sitting still for an hour.
   the controller was also hitting the turning problem fixed above, so it
   needs testing again.
 
+**Equipment Servicing typing** (`tools/make_equipment_world.py` writes
+`models/k552_keyboard`, `models/urc_lander`, `world/equipment_servicing.sdf`
+and `config/keyboard_k552.yaml`; edit the tool, not its output)
+
+- Redragon K552 (rules 1.d.ii): 87-key US layout, 354 x 123 x 37 mm, mounted
+  vertically on a lander front with its centre 0.8 m up (`--height`). Each key
+  is a spring-loaded slider: 4 mm travel, registers at 2.0 mm and about 0.44 N
+  (red switch; `--switch blue` for the 60 g variant).
+- Corner markers: 2 x 2 cm, DICT_4X4_50, ids as in the rules' picture: 1 top
+  left, 4 top right, 2 bottom left, 3 bottom right. Their exact positions
+  "by the corners" are a guess.
+- Display: Waveshare 4.2 inch e-ink (the rules' link). Its position above the
+  keyboard and the font are guesses.
+- `keyboard_sim` turns key movement into text like a real keyboard and
+  computer: a key registers past 2.0 mm and resets above 1.6 mm; holding a key
+  repeats it after 0.5 s at 30 per second; Shift, Caps Lock, Backspace and
+  Enter work. Text on `/keyboard/text`, key events on `/keyboard/events`,
+  `/keyboard/clear` empties it. The text appears on the e-ink display 0.5 s
+  later, so a camera can read it.
+- `config/keyboard_k552.yaml` has every key's centre in the keyboard frame and
+  in the world, and the marker and display positions: the starting point for
+  the typing code.
+
 ## Test results
+
+### 2026-11-14: simulated keyboard
+
+Pressing with a 1 cm round-tipped finger on a slide, counting key-down
+events:
+
+| Finger stiffness | Registers once pushed past the key top by | 5 mm off centre | 8 mm off / between two keys |
+|---|---|---|---|
+| Stiff (5000 N/m) | 2.5 mm | correct key | **types both keys** |
+| Springy (400 N/m) | 3.0 mm | correct key | types nothing |
+
+- Every registered press typed exactly once; holding 1 s typed 13 letters.
+- The finger must land within about 5 mm of a key's centre, and push about
+  3 to 4 mm past the key top; the key bottoms out at 4 mm, so some give in the
+  finger is useful.
+- From the rover's start, 2 m away, the 2 cm markers are too small to detect;
+  from 0.8 m all four read correctly. One false detection (id 17) appeared on
+  the keys, so the typing code must accept only ids 1 to 4 in the expected
+  rectangle.
+- The world runs at about 45 to 65% of real time with the keyboard.
 
 ### 2026-11-14: full mission, planned route and tag approach
 
@@ -357,6 +409,12 @@ Reading these:
   The lidar terrain layer is the start of this.
 - **LED** (red / blue / flashing green) is not driven.
 - **EKFs** still run with `two_d_mode: true`, worth revisiting on slopes.
+- **Typing.** Nothing moves the arm to type yet. The arm in the URDF is an old
+  version; its wrist is a differential (two motors drive bend and spin
+  together), which should be modelled with ros2_control's
+  `DifferentialTransmission` on the hardware side. The rest of the Equipment
+  Servicing tasks (drawer, latch, key lock, hose, valve, switches) are not in
+  the world.
 - **Sim realism.** The IMU's absolute yaw is exact, so heading is better than
   it will be on hardware. Wheel slip on loose soil is not modelled.
 - **Astronaut Assistance.** Nothing built. No astronaut model; the mission

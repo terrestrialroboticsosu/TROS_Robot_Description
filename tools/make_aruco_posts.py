@@ -128,13 +128,13 @@ MODEL_SDF = """<?xml version="1.0" ?>
           </pbr>
         </material>
       </visual>
-      <collision name="pole">
+      <collision name="pole_collision">
         <pose>0 0 {pole_z:.3f} 0 0 0</pose>
         <geometry>
           <cylinder><radius>{pole_r}</radius><length>{pole_len:.3f}</length></cylinder>
         </geometry>
       </collision>
-      <collision name="head">
+      <collision name="head_collision">
         <pose>0 0 {head_z:.3f} 0 0 0</pose>
         <geometry>
           <cylinder><radius>{head_r:.3f}</radius><length>{face}</length></cylinder>

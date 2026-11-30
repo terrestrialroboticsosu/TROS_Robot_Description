@@ -1,4 +1,4 @@
-# URC 2027 Autonomy Mission layout for world/rover_world.sdf (rules section 1.e).
+# URC 2027 Autonomy Mission layout for world/autonomy.sdf (rules section 1.e).
 #
 # x/y are east/north metres from the world origin (38.4166050 N, -110.7761587 E, WGS 84).
 # lat/lon are the same points converted, i.e. what the judges would hand out.

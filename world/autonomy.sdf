@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <sdf version="1.8">
-  <world name="rover_world">
+  <world name="autonomy">
     <physics name="5ms" type="ignored">
       <!-- 5 ms steps (200 Hz): two physics steps per 100 Hz controller update.
            1 ms steps made /clock tick 1000 times a second, which loaded every

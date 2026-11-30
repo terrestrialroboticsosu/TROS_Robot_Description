@@ -18,7 +18,7 @@ reads to spawn the rover at the right height.
 
 Needs GDAL's Python bindings (python3-gdal) and Pillow. After running, copy the
 printed latitude/longitude/elevation into <spherical_coordinates> in
-world/rover_world.sdf, then rebuild the package.
+world/autonomy.sdf, then rebuild the package.
 """
 import argparse
 import io
