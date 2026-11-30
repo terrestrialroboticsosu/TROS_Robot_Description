@@ -952,17 +952,79 @@
   </joint>
 
 
-  <gazebo>
-    <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>$(find tros_sldworks_pkg)/config/test_controller.yaml</parameters>
-    </plugin>
-  </gazebo>
+  <!-- ============================ ros2_control ============================
+       use_sim:=true  (default) Everything runs in Gazebo through gz_ros2_control (unchanged).
+       use_sim:=false           Real robot:
+         * Drive wheels: one MKS XDrive (ODrive v3.6, fw 0.5.1) + REV NEO + 25:1 planetary per
+           wheel, through odrive_hardware_interface over USB. Each wheel is selected by its
+           XDrive serial number (hex, as printed by the driver / odrivetool).
+           A wheel whose *_serial arg is empty stays on the mock interface, so the robot can
+           be brought up one wheel at a time while diff_cont still sees all four wheels.
+         * left/right_rotatable and arm joints: mock_components/GenericSystem placeholder
+           (no hardware driver yet). They only echo their commands back.
+         Transport (wheel_transport):
+           usb (default)  wheels selected by *_serial      (odrive_hardware_interface/ODriveHardwareInterface)
+           can            wheels selected by *_node_id     (odrive_hardware_interface/ODriveCanHardwareInterface)
+                          on can_interface; each XDrive needs its CAN node ID + bus speed set over USB first.
+       Examples:
+         xacro robot_description.urdf.xacro use_sim:=false front_left_serial:=327634853435
+         xacro robot_description.urdf.xacro use_sim:=false wheel_transport:=can front_left_node_id:=0
+  -->
+  <xacro:arg name="use_sim" default="true"/>
+  <xacro:arg name="front_left_serial" default=""/>
+  <xacro:arg name="front_right_serial" default=""/>
+  <xacro:arg name="rear_left_serial" default=""/>
+  <xacro:arg name="rear_right_serial" default=""/>
+  <xacro:arg name="wheel_transport" default="usb"/>
+  <xacro:arg name="can_interface" default="can0"/>
+  <xacro:arg name="front_left_node_id" default=""/>
+  <xacro:arg name="front_right_node_id" default=""/>
+  <xacro:arg name="rear_left_node_id" default=""/>
+  <xacro:arg name="rear_right_node_id" default=""/>
+  <!-- REV NEO torque constant (8.27 / Kv 473), used for the effort state over CAN -->
+  <xacro:arg name="wheel_torque_constant" default="0.01748"/>
+  <!-- Motor turns per wheel turn. The direction args (+1/-1) reverse a side if its
+       mirrored motors turn the wheels backwards for a positive joint velocity. -->
+  <xacro:arg name="wheel_gear_ratio" default="25.0"/>
+  <xacro:arg name="left_wheel_direction" default="1"/>
+  <xacro:arg name="right_wheel_direction" default="1"/>
+  <xacro:arg name="wheel_watchdog_timeout" default="0.1"/>
 
-  <ros2_control name="GZ System" type="system">
-    <hardware>
-      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
-    </hardware>
-    <joint name="left_rotatable_joint">
+  <xacro:property name="fl_serial" value="$(arg front_left_serial)"/>
+  <xacro:property name="fr_serial" value="$(arg front_right_serial)"/>
+  <xacro:property name="rl_serial" value="$(arg rear_left_serial)"/>
+  <xacro:property name="rr_serial" value="$(arg rear_right_serial)"/>
+  <xacro:property name="use_can" value="${'$(arg wheel_transport)' == 'can'}"/>
+  <xacro:property name="fl_node" value="$(arg front_left_node_id)"/>
+  <xacro:property name="fr_node" value="$(arg front_right_node_id)"/>
+  <xacro:property name="rl_node" value="$(arg rear_left_node_id)"/>
+  <xacro:property name="rr_node" value="$(arg rear_right_node_id)"/>
+  <!-- A wheel is on hardware if its selector for the chosen transport is set -->
+  <xacro:property name="fl_hw" value="${(str(fl_node) != '') if use_can else (str(fl_serial) != '')}"/>
+  <xacro:property name="fr_hw" value="${(str(fr_node) != '') if use_can else (str(fr_serial) != '')}"/>
+  <xacro:property name="rl_hw" value="${(str(rl_node) != '') if use_can else (str(rl_serial) != '')}"/>
+  <xacro:property name="rr_hw" value="${(str(rr_node) != '') if use_can else (str(rr_serial) != '')}"/>
+  <xacro:property name="left_ratio" value="${float($(arg left_wheel_direction)) * float($(arg wheel_gear_ratio))}"/>
+  <xacro:property name="right_ratio" value="${float($(arg right_wheel_direction)) * float($(arg wheel_gear_ratio))}"/>
+
+  <!-- Interfaces shared by sim and real -->
+  <xacro:macro name="wheel_interfaces">
+      <command_interface name="velocity">
+        <param name="min">-10</param>
+        <param name="max">10</param>
+      </command_interface>
+      <state_interface name="velocity"></state_interface>
+      <state_interface name="position"></state_interface>
+  </xacro:macro>
+
+  <xacro:macro name="wheel_joint" params="name">
+    <joint name="${name}">
+      <xacro:wheel_interfaces/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="rotatable_joint" params="name">
+    <joint name="${name}">
       <command_interface name="position">
         <param name="min">-${rotatable_link_limit}</param>
         <param name="max">${rotatable_link_limit}</param>
@@ -970,85 +1032,121 @@
       <state_interface name="position"/>
       <state_interface name="velocity"/>
     </joint>
-    <joint name="right_rotatable_joint">
-      <command_interface name="position">
-        <param name="min">-${rotatable_link_limit}</param>
-        <param name="max">${rotatable_link_limit}</param>
-      </command_interface>
+  </xacro:macro>
+
+  <!-- Real robot: the side pivots are passive (nothing drives them), so they are
+       reported but never commanded. -->
+  <xacro:macro name="passive_joint" params="name">
+    <joint name="${name}">
       <state_interface name="position"/>
       <state_interface name="velocity"/>
     </joint>
-    <joint name="front_right_joint">
-      <command_interface name="velocity">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="velocity"></state_interface>
-      <state_interface name="position"></state_interface>
-    </joint>
-    <joint name="front_left_joint">
-      <command_interface name="velocity">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="velocity"></state_interface>
-      <state_interface name="position"></state_interface>
-    </joint>
-    <joint name="rear_right_joint">
-      <command_interface name="velocity">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="velocity"></state_interface>
-      <state_interface name="position"></state_interface>
-    </joint>
-    <joint name="rear_left_joint">
-      <command_interface name="velocity">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="velocity"></state_interface>
-      <state_interface name="position"></state_interface>
-    </joint>
-    <joint name="arm_turret_joint">
+  </xacro:macro>
+
+  <xacro:macro name="arm_joint" params="name lo hi">
+    <joint name="${name}">
       <command_interface name = "position">
-        <param name="min">-3.14</param>
-        <param name="max">3.14</param>
+        <param name="min">${lo}</param>
+        <param name="max">${hi}</param>
       </command_interface>
       <state_interface name="position"></state_interface>
       <state_interface name="velocity"></state_interface>
     </joint>
-    <joint name="arm_base_turret_joint">
-      <command_interface name = "position">
-        <param name="min">-3.14</param>
-        <param name="max">3.14</param>
-      </command_interface>
-      <state_interface name="position"></state_interface>
-      <state_interface name="velocity"></state_interface>
-    </joint>
-    <joint name="arm_mid_joint">
-      <command_interface name = "position">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="position"></state_interface>
-      <state_interface name="velocity"></state_interface>
-    </joint>
-    <joint name="arm_end_effector_turn_joint">
-      <command_interface name = "position">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="position"></state_interface>
-      <state_interface name="velocity"></state_interface>
-    </joint>
-    <joint name="arm_end_effector_spin_joint">
-      <command_interface name = "position">
-        <param name="min">-10</param>
-        <param name="max">10</param>
-      </command_interface>
-      <state_interface name="position"></state_interface>
-      <state_interface name="velocity"></state_interface>
-    </joint>
-  </ros2_control>
+  </xacro:macro>
+
+  <xacro:macro name="arm_joints">
+    <xacro:arm_joint name="arm_turret_joint" lo="-3.14" hi="3.14"/>
+    <xacro:arm_joint name="arm_base_turret_joint" lo="-3.14" hi="3.14"/>
+    <xacro:arm_joint name="arm_mid_joint" lo="-10" hi="10"/>
+    <xacro:arm_joint name="arm_end_effector_turn_joint" lo="-10" hi="10"/>
+    <xacro:arm_joint name="arm_end_effector_spin_joint" lo="-10" hi="10"/>
+  </xacro:macro>
+
+  <!-- Real wheel on an XDrive (only emitted when hw is true) -->
+  <xacro:macro name="odrive_wheel" params="name hw serial node ratio">
+    <xacro:if value="${hw}">
+      <joint name="${name}">
+        <xacro:if value="${use_can}">
+          <param name="node_id">${node}</param>
+          <param name="torque_constant">$(arg wheel_torque_constant)</param>
+        </xacro:if>
+        <xacro:unless value="${use_can}">
+          <param name="serial_number">${serial}</param>
+          <param name="axis">0</param>
+          <param name="enable_watchdog">1</param>
+          <param name="watchdog_timeout">$(arg wheel_watchdog_timeout)</param>
+        </xacro:unless>
+        <param name="gear_ratio">${ratio}</param>
+        <xacro:wheel_interfaces/>
+      </joint>
+    </xacro:if>
+  </xacro:macro>
+
+  <!-- Wheel without hardware yet: mock (only emitted when hw is false) -->
+  <xacro:macro name="mock_wheel" params="name hw">
+    <xacro:unless value="${hw}">
+      <xacro:wheel_joint name="${name}"/>
+    </xacro:unless>
+  </xacro:macro>
+
+  <!-- ===== Simulation ===== -->
+  <xacro:if value="$(arg use_sim)">
+    <gazebo>
+      <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(find tros_sldworks_pkg)/config/test_controller.yaml</parameters>
+      </plugin>
+    </gazebo>
+
+    <ros2_control name="GZ System" type="system">
+      <hardware>
+        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+      </hardware>
+      <xacro:rotatable_joint name="left_rotatable_joint"/>
+      <xacro:rotatable_joint name="right_rotatable_joint"/>
+      <xacro:wheel_joint name="front_right_joint"/>
+      <xacro:wheel_joint name="front_left_joint"/>
+      <xacro:wheel_joint name="rear_right_joint"/>
+      <xacro:wheel_joint name="rear_left_joint"/>
+      <xacro:arm_joints/>
+    </ros2_control>
+  </xacro:if>
+
+  <!-- ===== Real robot ===== -->
+  <xacro:unless value="$(arg use_sim)">
+    <xacro:if value="${fl_hw or fr_hw or rl_hw or rr_hw}">
+      <ros2_control name="XDriveWheels" type="system">
+        <hardware>
+          <xacro:if value="${use_can}">
+            <plugin>odrive_hardware_interface/ODriveCanHardwareInterface</plugin>
+            <param name="can_interface">$(arg can_interface)</param>
+            <!-- Motor current is only reported, not used for control: poll it every
+                 5th cycle (20 Hz) to keep CAN bus load down. -->
+            <param name="iq_poll_divider">5</param>
+          </xacro:if>
+          <xacro:unless value="${use_can}">
+            <plugin>odrive_hardware_interface/ODriveHardwareInterface</plugin>
+          </xacro:unless>
+        </hardware>
+        <xacro:odrive_wheel name="front_right_joint" hw="${fr_hw}" serial="${fr_serial}" node="${fr_node}" ratio="${right_ratio}"/>
+        <xacro:odrive_wheel name="front_left_joint" hw="${fl_hw}" serial="${fl_serial}" node="${fl_node}" ratio="${left_ratio}"/>
+        <xacro:odrive_wheel name="rear_right_joint" hw="${rr_hw}" serial="${rr_serial}" node="${rr_node}" ratio="${right_ratio}"/>
+        <xacro:odrive_wheel name="rear_left_joint" hw="${rl_hw}" serial="${rl_serial}" node="${rl_node}" ratio="${left_ratio}"/>
+      </ros2_control>
+    </xacro:if>
+
+    <ros2_control name="MockSystem" type="system">
+      <hardware>
+        <plugin>mock_components/GenericSystem</plugin>
+        <param name="calculate_dynamics">true</param>
+      </hardware>
+      <!-- Passive side pivots: state only. They read 0 until they have a sensor. -->
+      <xacro:passive_joint name="left_rotatable_joint"/>
+      <xacro:passive_joint name="right_rotatable_joint"/>
+      <xacro:mock_wheel name="front_right_joint" hw="${fr_hw}"/>
+      <xacro:mock_wheel name="front_left_joint" hw="${fl_hw}"/>
+      <xacro:mock_wheel name="rear_right_joint" hw="${rr_hw}"/>
+      <xacro:mock_wheel name="rear_left_joint" hw="${rl_hw}"/>
+      <xacro:arm_joints/>
+    </ros2_control>
+  </xacro:unless>
 </robot>

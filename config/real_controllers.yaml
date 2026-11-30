@@ -1,0 +1,66 @@
+# Controllers for the REAL robot (urdf use_sim:=false). Mirrors test_controller.yaml
+# (used by Gazebo) so the same controller names and topics work in sim and on hardware.
+# Differences from the sim file are marked "REAL:".
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    use_sim_time: false   # REAL: wall clock
+
+    diff_cont:
+      type: diff_drive_controller/DiffDriveController
+
+    arm_cont:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+    joint_broad:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+diff_cont:
+  ros__parameters:
+    publish_rate: 100.0
+
+    # Frame IDs
+    base_frame_id: base_link
+    odom_frame_id: odom
+    enable_odom_tf: false
+
+    left_wheel_names: ['front_left_joint', 'rear_left_joint']
+    right_wheel_names: ['front_right_joint', 'rear_right_joint']
+    # REAL: the measured track (wheel centre to wheel centre) of the real robot.
+    wheel_separation: 0.86
+    # REAL: skid steer. The wheels scrub sideways when turning, so the robot turns much
+    # less than an ideal two-wheel robot would for the same wheel speeds. This makes the
+    # controller use an effective track 2.5x wider: more wheel speed difference per turn
+    # command, and odometry yaw scaled to match. 2.5 is what fixed turning on the old
+    # Talon setup (talon_diff_drive skid_steer_factor). Tune it on the real ground:
+    # command a rotation and compare /odometry or the IMU's yaw rate with the command.
+    wheel_separation_multiplier: 2.5
+    wheel_radius: 0.15025
+
+    # Odometry from the wheel velocity states (the XDrive's speed estimate), same as sim.
+    position_feedback: false
+
+    use_stamped_vel: false
+    wheels_per_side: 2
+
+    # REAL: stop the wheels if no cmd_vel arrives for this long (seconds). The XDrive
+    # watchdog only catches ros2_control itself dying; this catches a silent cmd_vel source.
+    cmd_vel_timeout: 0.5
+
+    pose_covariance_diagonal: [0.001, 0.001, 1.0e-5, 1.0e-5, 1.0e-5, 0.01]
+    twist_covariance_diagonal: [0.001, 0.001, 1.0e-5, 1.0e-5, 1.0e-5, 0.01]
+
+arm_cont:
+  ros__parameters:
+    # REAL: these joints are on mock_components/GenericSystem until the arm has a driver.
+    joints:
+      - arm_turret_joint
+      - arm_base_turret_joint
+      - arm_mid_joint
+      - arm_end_effector_turn_joint
+      - arm_end_effector_spin_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity

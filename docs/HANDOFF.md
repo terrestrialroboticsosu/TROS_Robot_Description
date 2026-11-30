@@ -303,6 +303,27 @@ and `config/keyboard_k552.yaml`; edit the tool, not its output)
   in the world, and the marker and display positions: the starting point for
   the typing code.
 
+## Real robot (ros2_control)
+
+The same robot description runs the real robot with `use_sim:=false`
+(default `true` keeps the Gazebo setup unchanged):
+
+- **Wheels:** four MKS XDrive Mini (ODrive v3.6 clone, firmware 0.5.1) each
+  driving a REV NEO v1.1 through a 25:1 planetary, using
+  `odrive_hardware_interface` (in `~/ros2_workspace/src/odrive_ros2_control`,
+  extended with gear ratio and a SocketCAN transport). `wheel_transport:=usb`
+  with `*_serial`, or `wheel_transport:=can` with `*_node_id`; a wheel with
+  neither stays mocked. XDrive setup, findings and status:
+  `~/ros2_workspace/tools/xdrive/HANDOFF.md`.
+- **Arm:** Talon SRX with closed loop, planned; until then the arm joints are
+  mocked. The side pivots are passive: reported, never commanded.
+- `config/real_controllers.yaml`: the sim controllers with wall-clock time, the
+  real 0.86 m track, `wheel_separation_multiplier: 2.5` for skid steer (tune
+  on the ground) and `cmd_vel_timeout: 0.5`.
+- `launch/real_robot.launch.py`, e.g.
+  `ros2 launch tros_sldworks_pkg real_robot.launch.py wheel_transport:=can front_left_node_id:=0 ...`
+  Drive with `TwistStamped` on `/diff_cont/cmd_vel`.
+
 ## Test results
 
 ### 2026-11-14: simulated keyboard
