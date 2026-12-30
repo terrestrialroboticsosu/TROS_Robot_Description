@@ -1,7 +1,6 @@
 # Autonomy handoff note
 
-Last updated 2026-11-14, after a Claude Code session on Ubuntu 24.04 with ROS 2
-Jazzy and Gazebo. Unlike the first version of this note, what is described
+Last updated 2026-11-14. Tested on Ubuntu 24.04 with ROS 2 Jazzy and Gazebo. Unlike the first version of this note, what is described
 here **has been run in Gazebo**; "Test results" says exactly what was measured
 and "Still open" says what was not.
 
