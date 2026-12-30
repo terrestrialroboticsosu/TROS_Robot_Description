@@ -9,6 +9,8 @@ ROS 2 package for the Ohio State **TROS** rover, built for the **University Rove
   and a working keyboard for the typing task.
 - **Autonomy:** localisation (two EKFs), Nav2, route planning over the terrain map, and the
   ArUco-tag final approach for the Route-Finding mission.
+- **Arm motion planning with MoveIt:** named poses such as `stowed`, which the autonomy
+  mission moves to before driving.
 - **Real-robot bringup through ros2_control:** the same description drives the real wheels.
 - **Add-on hardware designs** for the arm (`hardware/`).
 
@@ -23,6 +25,7 @@ Detailed status, test results and design reasoning: [`docs/HANDOFF.md`](docs/HAN
 | Localisation (wheel odometry + IMU + GPS, two EKFs) | Working in the sim |
 | Route-Finding mission: DEM route, GPS driving, ArUco final approach | Runs end to end in the sim; stops 0.6–0.7 m from each post (rule: 1 m) |
 | Lidar terrain cost layer | Experimental, off by default |
+| Arm: MoveIt with named poses (`stowed`, `ready`); mission stows the arm before driving | Working in the sim |
 | Equipment Servicing: simulated keyboard, markers, e-ink display | Working; **the arm does not type yet** |
 | Real robot, wheels (4× MKS XDrive Mini + REV NEO, over CAN or USB) | Tested on one motor and on a virtual CAN bus with four emulated drives |
 | Real robot, arm (Talon SRX closed loop) | Planned; the arm joints are mocked for now |
@@ -39,6 +42,7 @@ sudo apt install \
   ros-jazzy-xacro ros-jazzy-robot-state-publisher ros-jazzy-joint-state-publisher-gui \
   ros-jazzy-rviz2 ros-jazzy-robot-localization ros-jazzy-navigation2 \
   ros-jazzy-cv-bridge ros-jazzy-vision-msgs ros-jazzy-joy ros-jazzy-teleop-twist-joy \
+  ros-jazzy-moveit \
   python3-opencv python3-scipy python3-numpy python3-yaml
 ```
 
@@ -94,11 +98,12 @@ controller only accepts `geometry_msgs/TwistStamped` on `/diff_cont/cmd_vel`.
 With the sim running, in two more terminals:
 
 ```bash
-ros2 launch tros_sldworks_pkg nav2.launch.py           # Nav2 + ArUco detector
+ros2 launch tros_sldworks_pkg nav2.launch.py           # Nav2 + MoveIt + ArUco detector
 ros2 run tros_sldworks_pkg gps_mission --ros-args \
     -p route_file:=$PWD/config/route_2027.yaml         # drive the planned route, then approach each tag
 ```
 
+The mission first folds the arm into its `stowed` pose with MoveIt (about 5 s), then drives.
 It takes about seven minutes. Without `route_file` the rover drives straight lines to the posts.
 The distances it prints are its own estimates, not the truth.
 
@@ -159,6 +164,37 @@ scored the knoll's rim as steep. It hasn't completed a full mission yet: in both
 stalled at a crest while a controller turning problem was also present, since fixed. It needs
 testing again (see `docs/HANDOFF.md`).
 
+### Moving the arm with MoveIt
+
+The arm's named poses are in `config/moveit/tros_rover.srdf`:
+
+| Pose | What |
+|---|---|
+| `stowed` | Folded for driving: upper arm back over the rear box, forearm folded forward above it |
+| `ready` | All joints at zero: upper arm upright, forearm pointing forward |
+
+```bash
+ros2 launch tros_sldworks_pkg moveit.launch.py      # not needed if nav2.launch.py is running
+ros2 run tros_sldworks_pkg arm_pose stowed --ros-args -p use_sim_time:=true
+ros2 run tros_sldworks_pkg arm_pose ready  --ros-args -p use_sim_time:=true
+```
+
+MoveIt plans a collision-free path (including against the rover's own body) and runs it on
+`arm_cont`. Add `rviz:=true` to `moveit.launch.py` and a MotionPlanning display in RViz to
+plan by dragging the gripper.
+
+![The stowed pose: side, top, angled and front views](docs/arm_stowed.png)
+
+How `stowed` was chosen: a search over the arm's joint angles on the URDF CAD for the lowest
+pose that:
+- keeps at least 30 mm from the rover's body (it has 36 mm) and stays inside its outline
+- keeps out of the chassis camera's view
+- blocks as little of the lidar as possible
+
+The result is turret 15°, shoulder 75°, elbow −75°, wrist 0°. It lowers the top of the arm from
+1.06 m to 0.60 m, and blocks 16° of the lidar's view (the upright arm blocks 14°). The arm in
+the URDF is an older version, so check the pose on the real arm.
+
 ### Real robot
 
 ```bash
@@ -180,7 +216,8 @@ Use the sim, or run `robot_state_publisher` on the xacro output yourself.
 | File | Starts | Arguments |
 |---|---|---|
 | `view_gazebo.launch.py` | Gazebo, rover, gz bridge, `gps_covariance`, controllers (`joint_broad`, `diff_cont`, `arm_cont`), local and global EKF, navsat transform, RViz | `world` (default `autonomy`), `use_sim_time` (default `true`) |
-| `nav2.launch.py` | Nav2 servers (controller, planner, behaviours, velocity smoother, BT navigator, waypoint follower) and lifecycle manager; ArUco detector; optional lidar terrain layer | `use_aruco` (`true`), `use_lidar_terrain` (`false`), `image_topic`, `camera_info_topic`, `use_sim_time` |
+| `nav2.launch.py` | Nav2 servers (controller, planner, behaviours, velocity smoother, BT navigator, waypoint follower) and lifecycle manager; MoveIt; ArUco detector; optional lidar terrain layer | `use_moveit` (`true`), `use_aruco` (`true`), `use_lidar_terrain` (`false`), `image_topic`, `camera_info_topic`, `use_sim_time` |
+| `moveit.launch.py` | MoveIt's `move_group` for the arm, optionally RViz | `use_sim_time` (`true`), `use_sim` (`true`; `false` for the real rover's description), `rviz` (`false`) |
 | `real_robot.launch.py` | `robot_state_publisher`, `ros2_control_node`, spawners for `joint_broad`, `diff_cont` and optionally `arm_cont` | See below |
 | `view_robot.launch` | Model in RViz with joint sliders | Broken, see above |
 
@@ -204,11 +241,12 @@ All in `tros_sldworks_pkg/`, run with `ros2 run tros_sldworks_pkg <name>`.
 
 | Executable | Does | Main topics |
 |---|---|---|
-| `gps_covariance` | Adds a realistic, slowly drifting GPS error to Gazebo's perfect fix (1.1 m slow + 0.3 m fast offset + 0.05 m noise per axis) | `/gps/fix_raw` in, `/gps/fix` out |
-| `gps_mission` | Route-Finding mission: drives each leg of the planned route through Nav2, locks onto the post's tag and drives in until its front is 0.5 m from the post centre | Nav2 actions, `/aruco/detections` |
+| `gps_covariance` | Models the rover's u-blox ZED-F9P: RTK from the base station at the C2 station (about 1 cm) while the rover has line of sight to it, falling back to SBAS (about 1 m) 60 s after the corrections stop. `mode:=sbas` or `standalone` for the other datasheet accuracies | `/gps/fix_raw` in, `/gps/fix` out |
+| `gps_mission` | Route-Finding mission: stows the arm with MoveIt (`stow_arm`, `stow_pose`, `stow_timeout_s`; if MoveIt isn't running it warns and drives on), then drives each leg of the planned route through Nav2, locks onto the post's tag and drives in until its front is 0.5 m from the post centre | Nav2 actions, `/aruco/detections` |
 | `plan_route` | Base station: plans a route over the DEM with separate pitch and roll limits, packs it into a ~5-byte-per-waypoint packet with a CRC | Writes a route YAML |
 | `aruco_detector` | ArUco detection and pose (DICT_4X4_50); works with OpenCV 4.6 and 5 | `/aruco/detections` (Detection3DArray), `/aruco/poses` |
 | `lidar_terrain` | Experimental: elevation map from the VLP-16, levelled with the IMU, scored for slope and steps into the costmaps | Lidar in, costmap layer out |
+| `arm_pose` | Moves the arm to a named pose from the SRDF through MoveIt: `arm_pose stowed` | `/move_action` (MoveIt) |
 | `keyboard_sim` | Turns simulated key presses into text like a real keyboard (register at 2.0 mm, auto-repeat, Shift, Caps Lock, Backspace, Enter) and shows it on the e-ink display | `/keyboard/text`, `/keyboard/events`, `/keyboard/clear` |
 
 ## Configuration
@@ -223,6 +261,7 @@ All in `tros_sldworks_pkg/`, run with `ros2 run tros_sldworks_pkg <name>`.
 | `config/nav2_params_lidar.yaml` | Same, with the lidar terrain layer |
 | `config/test_controller.yaml` | Sim controllers: `diff_cont`, `arm_cont`, `joint_broad` |
 | `config/real_controllers.yaml` | Real-robot controllers: wall-clock time, 0.86 m track, `wheel_separation_multiplier: 2.5` (skid steer; tune on the ground), `cmd_vel_timeout: 0.5` |
+| `config/moveit/` | MoveIt: `tros_rover.srdf` (arm group, named poses, collision pairs), `kinematics.yaml`, `joint_limits.yaml` (speeds; scaled to 30% by default), `moveit_controllers.yaml` (sends trajectories to `arm_cont`) |
 | `config/gz_bridge.yaml` | Gazebo ↔ ROS topic bridge |
 | `config/keyboard_k552.yaml` | Every key's centre, the marker and display positions (generated) |
 | `config/camera_calibration.yaml`, `config/ov2311_config.yaml` | Chassis camera calibration (1600 × 1200) and driver settings |
@@ -296,7 +335,9 @@ Still to check on the real rover: wheel directions (the right side probably need
 `right_wheel_direction:=-1`), CAN bus load, and tuning `wheel_separation_multiplier`.
 
 **Arm:** Talon SRX motor controllers with closed loop running on the Talons, through a ros2_control
-interface that hasn't been written yet. The two wrist motors will be combined with ros2_control's
+interface that hasn't been written yet. MoveIt sends its trajectories to `arm_cont`, so it will
+drive the real arm unchanged once that interface exists (`moveit.launch.py use_sim_time:=false
+use_sim:=false`; until then the arm joints are mocked). The two wrist motors will be combined with ros2_control's
 `DifferentialTransmission`. The joints have harmonic drives, about 625:1 motor to joint overall.
 
 **Related code outside this package** (in `~/ros2_workspace`, not in this repo): the radio
@@ -318,6 +359,8 @@ guides the last few centimetres.
 
 - `view_robot.launch` is broken (see [Just the model in RViz](#just-the-model-in-rviz)).
 - The arm model is out of date, and one link has placeholder inertia.
+- The arm joints are `continuous` in the URDF, so MoveIt ignores their angle limits (including
+  the elbow's ±90°). Set the real limits, as `revolute` joints, once they're known.
 - The route planner's pitch and roll limits (20° and 15°) are placeholders, not the rover's
   real limits.
 - The sim IMU's heading is perfect, so heading is better in the sim than it will be on the

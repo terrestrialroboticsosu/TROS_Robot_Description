@@ -51,8 +51,10 @@ ros2 run tros_sldworks_pkg plan_route ~/Downloads/output.tin.tif --out route.yam
 ## Hardware this is planned around
 
 Jetson Orin Nano, Raspberry Pi 5, Velodyne VLP-16, one OV2311 (mono, global
-shutter), one colour global-shutter camera, a standard GPS (RTK possible later),
-a BNO055 IMU (possibly replaced later).
+shutter), one colour global-shutter camera, a u-blox ZED-F9P GNSS receiver
+(multi-band, RTK) with a u-blox ANN-MB-00 antenna on a ground plane plus the
+team's own RTK base station at the C2 station, a BNO055 IMU (possibly replaced
+later).
 
 The rover's left and right sides pivot independently so it can conform to
 rocks. With the current weight distribution it rests nose-down against the
@@ -117,11 +119,12 @@ Follow points depend on the command method: 5 for a carried device or a sign
 
 Key points:
 
-- **Final approach uses the tag, not GPS.** A standalone GPS is
-  consistent from fix to fix but offset from the truth by a metre or more, and
+- **Final approach uses the tag, not GPS.** Without corrections the GPS is
+  consistent from fix to fix but offset from the truth by about a metre, and
   the offset cannot be filtered out. Post coordinates are true coordinates, so
-  the rover ends up offset by the same amount. RTK would fix this, but its
-  corrections drop out at the target behind the hill.
+  the rover ends up offset by the same amount. RTK fixes this wherever the base
+  station's corrections reach (post 0 in the sim), but they drop out at the
+  target behind the hill, which the rules place out of radio line of sight.
 - With the current lens the 15 cm marker reads to roughly 5 to 6 m (7 m in
   the sim, whose camera is narrower). That is enough because coordinates are
   exact.
@@ -140,8 +143,9 @@ Key points:
   retrace its recorded path with no radio link.
 - Compute split: Orin Nano for lidar, cameras, detection, Nav2, mission logic.
   Pi 5 for motor control, IMU and GPS drivers, LED. Sync clocks with chrony.
-- Best upgrade: RTK-capable GNSS (two receivers in moving-base mode also give
-  heading). A better IMU matters mainly if lidar-inertial odometry is added.
+- GNSS: ZED-F9P with RTK from the team's base station (decided 2026-12-30). A
+  second receiver in moving-base mode would also give heading. A better IMU
+  matters mainly if lidar-inertial odometry is added.
 
 Order of work:
 
@@ -193,20 +197,39 @@ command is given.
 **GPS error model** (`tros_sldworks_pkg/gps_covariance.py`)
 
 Gazebo publishes the true position on `/gps/fix_raw`. The node adds the error
-and a covariance and republishes on `/gps/fix`. The error is a slowly drifting
-offset, not independent noise on each fix:
+and a covariance and republishes on `/gps/fix`. It models the rover's u-blox
+ZED-F9P (multi-band) with an ANN-MB-00 antenna on a ground plane. The error is
+a slowly drifting offset plus faster parts, not independent noise on each fix.
 
-| Part | Size per horizontal axis | Changes over |
+`mode` picks the accuracy, from the ZED-F9P datasheet:
+
+| Mode | Datasheet (horizontal CEP) | Measured in the model (2 h stationary, 6 runs) |
 |---|---|---|
-| Slow offset (orbits, clocks, atmosphere) | 1.1 m | about 10 minutes |
-| Fast offset (reflections) | 0.3 m | about 30 seconds |
-| Fix-to-fix noise | 0.05 m | every fix |
+| `rtk` (default) | 0.01 m + 1 ppm of the baseline | 0.011 m CEP, 95% within 0.025 m (1 km baseline) |
+| `sbas` | 1.0 m | 0.88 m CEP, 95% within 1.8 m |
+| `standalone` | 1.5 m | 1.44 m CEP, 95% within 2.9 m |
 
-Vertical is 1.7 times horizontal. Overall that is 1.14 m per axis (1.35 m CEP)
-with only 0.12 m of change between consecutive fixes. These are typical figures
-for a standalone single-band receiver, **not measurements of the rover's
-receiver**. All are node parameters. To set them properly, log the real GPS
-sitting still for an hour.
+The RTK base station is at the C2 station, which for the Autonomy Mission is at
+the start area (Q&A Autonomy Q4). Its antenna must be within 5 m of the C2
+station and at most 3 m high (rule 2.c.iv). In the sim it's at the world origin
+with a 3 m antenna (`base_station_x`, `base_station_y`, `base_station_antenna_m`).
+
+Corrections reach the rover only while it has line of sight to the base
+station over the terrain height map. When they stop, the receiver holds a
+degrading RTK solution for 60 s (`correction_timeout_s`, the ZED-F9P default),
+then falls back to SBAS accuracy. When they return it converges back to an RTK
+fix over 10 s. The covariance and fix status follow the state, and each change
+is logged.
+
+On the autonomy course, post 0 has line of sight and post 1 doesn't. A
+simulated drive (start, post 0, post 1 and back) gave a median error of 7 mm
+while fixed. Corrections dropped 10 m past post 0, and the error at post 1 was
+0.3–0.9 m.
+
+These are datasheet figures and estimates, **not measurements of the team's
+hardware**. The hold time, degradation rate and SBAS fallback are rough. All
+are node parameters. Set them from logs of the real receiver: an hour
+stationary in each mode, and a drive out of the base station's sight.
 
 **Localisation** (`config/ekf.yaml`)
 
@@ -301,6 +324,22 @@ and `config/keyboard_k552.yaml`; edit the tool, not its output)
 - `config/keyboard_k552.yaml` has every key's centre in the keyboard frame and
   in the world, and the marker and display positions: the starting point for
   the typing code.
+
+## Arm (MoveIt)
+
+`moveit.launch.py` runs MoveIt's `move_group` for the arm, with its config in
+`config/moveit/`. `nav2.launch.py` starts it by default. Named poses are the group states in
+`config/moveit/tros_rover.srdf`: `stowed` (folded for driving) and `ready` (all zeros).
+`ros2 run tros_sldworks_pkg arm_pose <pose>` moves there.
+
+`gps_mission` moves the arm to `stowed` before it drives. If MoveIt isn't running it warns and
+drives with the arm where it is.
+
+Tested 2026-12-30 in the autonomy world: the arm reached `stowed` within 0.5° on every joint,
+5 s after the mission started. It held the pose while the rover drove about 90 m of the route.
+
+The pose was chosen from the URDF CAD and is shown in `docs/arm_stowed.png`. The arm joints are
+`continuous` in the URDF, so MoveIt doesn't enforce angle limits; set real limits once known.
 
 ## Real robot (ros2_control)
 
