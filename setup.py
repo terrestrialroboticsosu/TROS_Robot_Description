@@ -10,7 +10,8 @@ data_files = [
     ('share/' + package_name + '/launch', glob('launch/*')),
     ('share/' + package_name + '/urdf', glob('urdf/*')),
     ('share/' + package_name + '/world', glob('world/*')),
-    ('share/' + package_name + '/config', glob('config/*')),
+    ('share/' + package_name + '/config', [f for f in glob('config/*') if os.path.isfile(f)]),
+    ('share/' + package_name + '/config/moveit', glob('config/moveit/*')),
     ('share/' + package_name + '/rviz', glob('rviz/*')),
     ('share/' + package_name + '/meshes', glob('meshes/*')),
 ]
@@ -42,6 +43,7 @@ setup(
             'plan_route = tros_sldworks_pkg.dem_route:main',
             'aruco_detector = tros_sldworks_pkg.aruco_detector:main',
             'keyboard_sim = tros_sldworks_pkg.keyboard_sim:main',
+            'arm_pose = tros_sldworks_pkg.arm_pose:main',
         ],
     },
 )

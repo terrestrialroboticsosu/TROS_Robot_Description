@@ -1,0 +1,23 @@
+# MoveIt sends its trajectories to the ros2_control arm controller (arm_cont,
+# a JointTrajectoryController, in both config/test_controller.yaml and
+# config/real_controllers.yaml).
+moveit_controller_manager: moveit_simple_controller_manager/MoveItSimpleControllerManager
+
+moveit_simple_controller_manager:
+  controller_names:
+    - arm_cont
+  arm_cont:
+    type: FollowJointTrajectory
+    action_ns: follow_joint_trajectory
+    default: true
+    joints:
+      - arm_turret_joint
+      - arm_base_turret_joint
+      - arm_mid_joint
+      - arm_end_effector_turn_joint
+      - arm_end_effector_spin_joint
+
+trajectory_execution:
+  allowed_execution_duration_scaling: 1.5
+  allowed_goal_duration_margin: 1.0
+  allowed_start_tolerance: 0.05

@@ -6,6 +6,10 @@ navsat_transform and the drive controller this depends on. Then:
     ros2 launch tros_sldworks_pkg nav2.launch.py
     ros2 run tros_sldworks_pkg gps_mission
 
+MoveIt (moveit.launch.py) starts too, so the mission can stow the arm first
+(`use_moveit:=false` to leave it out; the mission then needs `-p stow_arm:=false`
+or it warns and drives with the arm where it is).
+
 The ArUco detector for the final approach starts too (`use_aruco:=false` to
 leave it out; the mission then needs `-p final_approach:=false`).
 
@@ -18,8 +22,9 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
@@ -59,6 +64,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('use_lidar_terrain', default_value='false'),
         DeclareLaunchArgument('use_aruco', default_value='true'),
+        DeclareLaunchArgument('use_moveit', default_value='true'),
         DeclareLaunchArgument('image_topic', default_value='/chassis_camera/image_raw'),
         DeclareLaunchArgument('camera_info_topic',
                               default_value='/chassis_camera/camera_info'),
@@ -77,6 +83,13 @@ def generate_launch_description():
             output='screen',
             parameters=[{'use_sim_time': use_sim_time}],
             condition=IfCondition(LaunchConfiguration('use_lidar_terrain')),
+        ),
+
+        # MoveIt for the arm: the mission moves it to the stowed pose before driving.
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(pkg_share, 'launch', 'moveit.launch.py')),
+            launch_arguments={'use_sim_time': use_sim_time, 'use_sim': use_sim_time}.items(),
+            condition=IfCondition(LaunchConfiguration('use_moveit')),
         ),
 
         # Camera image -> ArUco tag poses (/aruco/detections) for the final approach.

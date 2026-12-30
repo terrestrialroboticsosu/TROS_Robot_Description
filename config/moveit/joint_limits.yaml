@@ -1,0 +1,32 @@
+# Speed and acceleration limits MoveIt plans with. Velocities match the URDF
+# (1.57 rad/s); scaling keeps the arm slow by default. Accelerations are
+# placeholders: set them from the real arm (625:1 drives are slow anyway).
+default_velocity_scaling_factor: 0.3
+default_acceleration_scaling_factor: 0.3
+
+joint_limits:
+  arm_turret_joint:
+    has_velocity_limits: true
+    max_velocity: 1.57
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  arm_base_turret_joint:
+    has_velocity_limits: true
+    max_velocity: 1.57
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  arm_mid_joint:
+    has_velocity_limits: true
+    max_velocity: 1.57
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  arm_end_effector_turn_joint:
+    has_velocity_limits: true
+    max_velocity: 1.57
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  arm_end_effector_spin_joint:
+    has_velocity_limits: true
+    max_velocity: 1.57
+    has_acceleration_limits: true
+    max_acceleration: 1.0

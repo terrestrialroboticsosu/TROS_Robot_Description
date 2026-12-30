@@ -56,6 +56,7 @@ import tf2_ros
 from vision_msgs.msg import Detection3DArray
 import yaml
 
+from tros_sldworks_pkg.arm_pose import move_to_named_pose
 from tros_sldworks_pkg.dem_route import decode_packet
 
 EARTH_RADIUS_M = 6378137.0
@@ -98,6 +99,10 @@ class Mission(BasicNavigator):
         self.declare_parameter('stop_gap_m', 0.5)        # front to post centre at the stop
         self.declare_parameter('approach_speed', 0.35)
         self.declare_parameter('odom_frame', 'odom')
+        # Fold the arm (MoveIt named pose from config/moveit/tros_rover.srdf) before driving.
+        self.declare_parameter('stow_arm', True)
+        self.declare_parameter('stow_pose', 'stowed')
+        self.declare_parameter('stow_timeout_s', 60.0)
 
         self.odom = None
         self.local_pose = None
@@ -292,6 +297,15 @@ class Mission(BasicNavigator):
         with open(self.get_parameter('mission_file').value) as f:
             route = yaml.safe_load(f)['route_finding']
         standoff = self.get_parameter('standoff_m').value
+
+        if self.get_parameter('stow_arm').value:
+            pose = self.get_parameter('stow_pose').value
+            self.info(f'Moving the arm to "{pose}" with MoveIt...')
+            ok, message = move_to_named_pose(self, pose, self.get_parameter('stow_timeout_s').value)
+            if ok:
+                self.info(message)
+            else:
+                self.warn(f'Arm not stowed ({message}). Driving with the arm where it is.')
 
         self.info('Waiting for Nav2 and navsat_transform...')
         self.waitUntilNav2Active(localizer='robot_localization')
