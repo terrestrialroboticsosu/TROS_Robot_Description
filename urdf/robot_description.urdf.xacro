@@ -835,7 +835,9 @@
     <dynamics
       damping="0.1"
       friction="0.1" />
-    <limit effort="100.0" lower="-1.57" upper="1.57" velocity="1.57"/>
+    <!-- The real elbow moves more than +-90 deg; +-150 deg is a safe placeholder
+         until the real range is measured. -->
+    <limit effort="100.0" lower="-2.618" upper="2.618" velocity="1.57"/>
   </joint>
   <link
     name="arm_end_effector_turn_link">
@@ -950,6 +952,100 @@
       damping="0.4" />
       <limit effort="100.0" lower="-3.14" upper="3.14" velocity="1.57"/>
   </joint>
+
+  <!-- Elbow camera: Arducam B0322 (OV2311, mono, global shutter, 75 deg horizontal
+       lens) on a printed bracket bolted to the forearm's flat elbow plate, looking down
+       the forearm. Chosen so the four keyboard markers stay in view while typing; see
+       hardware/elbow_camera_mount/README.md. The mount frame is the plate's outer face:
+       x along the forearm, y along the elbow axis, z out of the face. -->
+  <link name="arm_camera_mount_link">
+    <visual>
+      <geometry>
+        <mesh filename="package://tros_sldworks_pkg/meshes/elbow_camera_mount.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="mount_blue">
+        <color rgba="0.27 0.51 0.71 1"/>
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://tros_sldworks_pkg/meshes/elbow_camera_mount.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0.0 0.065 0.02" rpy="0 0 0"/>
+      <mass value="0.04"/>
+      <inertia ixx="0.00002" ixy="0" ixz="0" iyy="0.00002" iyz="0" izz="0.00002"/>
+    </inertial>
+  </link>
+  <joint name="arm_camera_mount_joint" type="fixed">
+    <parent link="arm_mid_link"/>
+    <child link="arm_camera_mount_link"/>
+    <origin xyz="-0.00460 -0.04577 0.0" rpy="1.57080 0.0 -0.10017"/>
+  </joint>
+
+  <!-- Camera link at the board centre: x along the optical axis, y left, z up. -->
+  <link name="arm_camera_link">
+    <visual>
+      <origin xyz="-0.0021 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.0085 0.038 0.038"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <visual>
+      <origin xyz="0.0105 0 0" rpy="0 1.5708 0"/>
+      <geometry>
+        <cylinder radius="0.007" length="0.0135"/>
+      </geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <origin xyz="0.0055 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.0235 0.038 0.038"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.03"/>
+      <inertia ixx="0.000005" ixy="0" ixz="0" iyy="0.000005" iyz="0" izz="0.000005"/>
+    </inertial>
+  </link>
+  <joint name="arm_camera_joint" type="fixed">
+    <parent link="arm_camera_mount_link"/>
+    <child link="arm_camera_link"/>
+    <origin xyz="-0.00662 0.05971 0.05788" rpy="-0.06218 -0.03903 0.05701"/>
+  </joint>
+
+  <!-- ROS optical frame (x right, y down, z forward) at the lens. -->
+  <link name="arm_camera_optical_link"/>
+  <joint name="arm_camera_optical_joint" type="fixed">
+    <parent link="arm_camera_link"/>
+    <child link="arm_camera_optical_link"/>
+    <origin xyz="0.012 0 0" rpy="-1.57079632679 0 -1.57079632679"/>
+  </joint>
+
+  <gazebo reference="arm_camera_link">
+    <sensor name="arm_camera" type="camera">
+      <always_on>true</always_on>
+      <pose>0.012 0 0 0 0 0</pose>
+      <update_rate>15</update_rate>
+      <topic>arm_camera/image_raw</topic>
+      <gz_frame_id>arm_camera_optical_link</gz_frame_id>
+      <camera>
+        <horizontal_fov>1.309</horizontal_fov> <!-- 75 deg, Arducam B0322 lens -->
+        <image>
+          <width>1600</width>
+          <height>1200</height>
+          <format>L8</format> <!-- monochrome sensor -->
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>20.0</far>
+        </clip>
+      </camera>
+    </sensor>
+  </gazebo>
 
 
   <!-- ============================ ros2_control ============================
