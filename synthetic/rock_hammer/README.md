@@ -65,6 +65,12 @@ python make_dataset.py --config hammer_config.yaml
 - Dataset: 2772 train and 144 val images, split by scene, 2278 with the hammer.
 - Box height at 1280 wide: median 33 px, 10% at 7 px or less. Far hammers are small, so the
   detector is trained at image size 1280, with YOLO26s.
+- Scene numbers used: 100-599 for training. **Scenes 600-649 are a held-out test set: never reuse
+  them for training.** Start new training runs at 650 or above (`--start-index`).
+- Test on scenes 600-649 (300 images, 241 hammers, synthetic): at confidence 0.5 it found 236 and
+  made 3 false detections. The only misses were hammers under 8 px high; the false detections were
+  look-alike tools, a pebble and a stick, all 15 px high or less. 0.5 is the starting cutoff, to be
+  checked again on real photos.
 
 ## Still to check
 - Against the real hammer, once the team has one: measure the thicknesses (the shank and the hidden
