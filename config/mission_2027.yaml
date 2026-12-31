@@ -24,7 +24,7 @@ astronaut_assistance:      # 50 points
     y: -6.0
     lat: 38.4165509
     lon: -110.7760671
-  hammer:                  # model rock_hammer; real position is not given out
+  hammer:                  # not placed in the world; real position is not given out
     x: 5.0
     y: -3.0
 

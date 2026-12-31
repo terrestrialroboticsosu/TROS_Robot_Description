@@ -67,13 +67,6 @@
       <pose>164 -100 28.84 0 0 0.5</pose>
     </include>
 
-    <!-- Fetch! (rule 1.e.viii): rock pick hammer lying on the ground -->
-    <include>
-      <uri>model://rock_hammer</uri>
-      <name>rock_hammer</name>
-      <pose>5 -3 31.50 0 0 0.8</pose>
-    </include>
-
     <!-- Site terrain: 1024 m square cut from the lidar DEM, coloured with
          an aerial photo (see models/urc_terrain/model.config for the source).
          Regenerate with tools/make_terrain.py.
