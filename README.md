@@ -9,6 +9,13 @@ ROS 2 package for the Ohio State **TROS** rover, built for the **University Rove
   and a working keyboard for the typing task.
 - **Autonomy:** localisation (two EKFs), Nav2, route planning over the terrain map, and the
   ArUco-tag final approach for the Route-Finding mission.
+- **A robot state machine for all four missions:**
+  - mission setup, clock and checklist
+  - who is in control, and the LED
+  - operator and astronaut commands
+  - autonomous tasks per mission, recovery and returns
+
+  Details in [`docs/STATE_MACHINE.md`](docs/STATE_MACHINE.md).
 - **Arm motion planning with MoveIt:** named poses such as `stowed`, which the autonomy
   mission moves to before driving.
 - **Real-robot bringup through ros2_control:** the same description drives the real wheels.
@@ -26,6 +33,7 @@ Detailed status, test results and design reasoning: [`docs/HANDOFF.md`](docs/HAN
 | Route-Finding mission: DEM route, GPS driving, ArUco final approach | Runs end to end in the sim; stops 0.6–0.7 m from each post (rule: 1 m) |
 | Lidar terrain cost layer | Experimental, off by default |
 | Arm: MoveIt with named poses (`stowed`, `ready`); mission stows the arm before driving | Working in the sim |
+| Robot state machine, all four missions: mission clock and checklists, Route-Finding, returns, goto, area search, arm poses, Follow / Stay / Come, Astrobiology panorama and site records | Working in the sim. Not built yet: astronaut tracking, command recognition, object detectors, pick and place, typing, science hardware steps |
 | Equipment Servicing: simulated keyboard, markers, e-ink display | Working; **the arm does not type yet** |
 | Real robot, wheels (4× MKS XDrive Mini + REV NEO, over CAN or USB) | Tested on one motor and on a virtual CAN bus with four emulated drives |
 | Real robot, arm (Talon SRX closed loop) | Planned; the arm joints are mocked for now |
@@ -75,7 +83,7 @@ both EKFs and RViz. Worlds (from `config/worlds.yaml`):
 
 | `world:=` | Contents |
 |---|---|
-| `autonomy` (default) | Competition terrain with the two ArUco posts and a hammer stand-in |
+| `autonomy` (default) | Competition terrain with the two ArUco posts |
 | `delivery`, `astrobiology` | Competition terrain, nothing placed yet |
 | `equipment_servicing` | Lander front with the K552 keyboard, corner markers and e-ink display; also starts `keyboard_sim` |
 
@@ -164,6 +172,29 @@ scored the knoll's rim as steep. It hasn't completed a full mission yet: in both
 stalled at a crest while a controller turning problem was also present, since fixed. It needs
 testing again (see `docs/HANDOFF.md`).
 
+### Running everything through the state machine
+
+With the sim and `nav2.launch.py` running:
+
+```bash
+ros2 run tros_sldworks_pkg robot_state_machine --ros-args -p use_sim_time:=true \
+    -p route_file:=$PWD/config/route_2027.yaml
+ros2 topic pub --once /robot/command std_msgs/msg/String "{data: 'start route'}"
+ros2 topic echo /robot/state          # e.g. auto.route.goto; /robot/led gives the LED colour
+```
+
+Choose the mission first, e.g. `mission autonomy`, then `mission start`. That starts the
+mission clock and checklist, published on `/robot/mission`. Other commands:
+- **Control:** `stop`, `teleop`, `return retrace|start`.
+- **Autonomy and Equipment:** `start astro`, `start typing KEY`.
+- **Delivery:** `start goto LAT LON`, `start search LAT LON RADIUS OBJECT`.
+- **Astrobiology:** `start panorama SITE`, `start site`.
+- **Arm:** `start arm POSE`.
+- **Checklist:** `check ITEM`, `intervention NOTE`.
+
+Astronaut commands go on `/astronaut/command` (`follow gesture`, `stay voice`, ...).
+Everything is in [`docs/STATE_MACHINE.md`](docs/STATE_MACHINE.md).
+
 ### Moving the arm with MoveIt
 
 The arm's named poses are in `config/moveit/tros_rover.srdf`:
@@ -246,8 +277,9 @@ All in `tros_sldworks_pkg/`, run with `ros2 run tros_sldworks_pkg <name>`.
 | `plan_route` | Base station: plans a route over the DEM with separate pitch and roll limits, packs it into a ~5-byte-per-waypoint packet with a CRC | Writes a route YAML |
 | `aruco_detector` | ArUco detection and pose (DICT_4X4_50); works with OpenCV 4.6 and 5 | `/aruco/detections` (Detection3DArray), `/aruco/poses` |
 | `lidar_terrain` | Experimental: elevation map from the VLP-16, levelled with the IMU, scored for slope and steps into the costmaps | Lidar in, costmap layer out |
+| `robot_state_machine` | The rover's state machine for all four missions: mission clock and checklist, control mode, LED, autonomous tasks, returns, recovery ([docs](docs/STATE_MACHINE.md)) | `/robot/command`, `/astronaut/command`, `/astronaut/pose`, `/search/found` in; `/robot/state`, `/robot/mission`, `/robot/led`, `/mission/mode_request` out |
 | `arm_pose` | Moves the arm to a named pose from the SRDF through MoveIt: `arm_pose stowed` | `/move_action` (MoveIt) |
-| `keyboard_sim` | Turns simulated key presses into text like a real keyboard (register at 2.0 mm, auto-repeat, Shift, Caps Lock, Backspace, Enter) and shows it on the e-ink display | `/keyboard/text`, `/keyboard/events`, `/keyboard/clear` |
+| `keyboard_sim` | Turns simulated key presses into text like a real keyboard (register at 2.0 mm, no auto-repeat as at URC, Shift, Caps Lock, Backspace, Enter) and shows it on the e-ink display | `/keyboard/text`, `/keyboard/events`, `/keyboard/clear` |
 
 ## Configuration
 
@@ -359,8 +391,9 @@ guides the last few centimetres.
 
 - `view_robot.launch` is broken (see [Just the model in RViz](#just-the-model-in-rviz)).
 - The arm model is out of date, and one link has placeholder inertia.
-- The arm joints are `continuous` in the URDF, so MoveIt ignores their angle limits (including
-  the elbow's ±90°). Set the real limits, as `revolute` joints, once they're known.
+- The arm joints are `continuous` in the URDF, so MoveIt and Gazebo ignore their angle limits.
+  The elbow's listed limit is ±150°, a placeholder (the real elbow goes past ±90°). Set the
+  real limits, as `revolute` joints, once they're measured.
 - The route planner's pitch and roll limits (20° and 15°) are placeholders, not the rover's
   real limits.
 - The sim IMU's heading is perfect, so heading is better in the sim than it will be on the

@@ -37,9 +37,14 @@ same speed and acceleration limits apply.
     ros2 run tros_sldworks_pkg gps_mission
     ros2 run tros_sldworks_pkg gps_mission --ros-args -p standoff_m:=1.5
     ros2 run tros_sldworks_pkg gps_mission --ros-args -p route_file:=route.yaml
+
+The robot state machine (robot_state_machine) uses the same class one target at a time:
+setup(), then go_to_target(i) per post, and return_along(kind) for an autonomous return.
+abort() stops whatever it is doing from another thread.
 """
 import math
 import os
+import threading
 
 from ament_index_python.packages import get_package_share_directory
 from geographic_msgs.msg import GeoPose
@@ -82,8 +87,8 @@ def standoff_point(target, came_from, standoff):
 
 class Mission(BasicNavigator):
 
-    def __init__(self):
-        super().__init__('gps_mission')
+    def __init__(self, node_name='gps_mission'):
+        super().__init__(node_name)
         default_file = os.path.join(
             get_package_share_directory('tros_sldworks_pkg'), 'config', 'mission_2027.yaml')
         self.declare_parameter('mission_file', default_file)
@@ -106,6 +111,11 @@ class Mission(BasicNavigator):
 
         self.odom = None
         self.local_pose = None
+        self._abort = threading.Event()
+        self.track = []              # driven path in the map frame, for retracing
+        self.route = None
+        self.legs = None
+        self.came_from = None
         self.create_subscription(Odometry, '/odometry/global', self._on_odom, 10)
         self.create_subscription(Odometry, '/odometry/local', self._on_local, 10)
         self.from_ll = self.create_client(FromLL, '/fromLL')
@@ -119,6 +129,17 @@ class Mission(BasicNavigator):
 
     def _on_odom(self, msg):
         self.odom = msg.pose.pose.position
+        p = (self.odom.x, self.odom.y)
+        if not self.track or math.hypot(p[0] - self.track[-1][0], p[1] - self.track[-1][1]) > 0.5:
+            self.track.append(p)
+            del self.track[:-4000]
+
+    def abort(self):
+        """Stop the current step (call from another thread)."""
+        self._abort.set()
+
+    def aborted(self):
+        return self._abort.is_set() or not rclpy.ok()
 
     def _on_local(self, msg):
         p = msg.pose.pose
@@ -176,13 +197,13 @@ class Mission(BasicNavigator):
 
     def wait(self, seconds):
         end = self.get_clock().now() + Duration(seconds=seconds)
-        while rclpy.ok() and self.get_clock().now() < end:
+        while not self.aborted() and self.get_clock().now() < end:
             rclpy.spin_once(self, timeout_sec=0.05)
 
     def turn_search(self, max_turn=2 * math.pi):
         """Turn on the spot until the tag is locked or `max_turn` is done."""
         turned, last = 0.0, None
-        while rclpy.ok() and turned < max_turn:
+        while not self.aborted() and turned < max_turn:
             rclpy.spin_once(self, timeout_sec=0.05)
             if self.post_estimate()[1]:
                 self.drive(0, 0)
@@ -197,7 +218,7 @@ class Mission(BasicNavigator):
 
     def back_up(self, metres):
         start = self.local_pose
-        while rclpy.ok() and start is not None:
+        while not self.aborted() and start is not None:
             rclpy.spin_once(self, timeout_sec=0.05)
             if math.hypot(self.local_pose[0] - start[0], self.local_pose[1] - start[1]) >= metres:
                 break
@@ -212,7 +233,7 @@ class Mission(BasicNavigator):
         speed = self.get_parameter('approach_speed').value
         target, _ = self.post_estimate()
         end = self.get_clock().now() + Duration(seconds=timeout_s)
-        while rclpy.ok() and self.get_clock().now() < end:
+        while not self.aborted() and self.get_clock().now() < end:
             rclpy.spin_once(self, timeout_sec=0.05)
             fresh, locked = self.post_estimate()
             if locked:
@@ -293,11 +314,7 @@ class Mission(BasicNavigator):
             return None
         return math.hypot(point[0] - self.odom.x, point[1] - self.odom.y)
 
-    def run(self):
-        with open(self.get_parameter('mission_file').value) as f:
-            route = yaml.safe_load(f)['route_finding']
-        standoff = self.get_parameter('standoff_m').value
-
+    def stow(self):
         if self.get_parameter('stow_arm').value:
             pose = self.get_parameter('stow_pose').value
             self.info(f'Moving the arm to "{pose}" with MoveIt...')
@@ -307,88 +324,145 @@ class Mission(BasicNavigator):
             else:
                 self.warn(f'Arm not stowed ({message}). Driving with the arm where it is.')
 
+    def setup(self):
+        """Wait for Nav2, load the mission and route. Returns the number of targets."""
+        self._abort.clear()
+        with open(self.get_parameter('mission_file').value) as f:
+            self.route = yaml.safe_load(f)['route_finding']
         self.info('Waiting for Nav2 and navsat_transform...')
         self.waitUntilNav2Active(localizer='robot_localization')
         self.from_ll.wait_for_service()
-
-        legs = None
+        self.legs = None
         route_file = self.get_parameter('route_file').value
         if route_file:
             with open(route_file) as f:
                 packet = bytes.fromhex(yaml.safe_load(f)['packet_hex'])
-            legs = decode_packet(packet)
-            if len(legs) != len(route['targets']):
+            self.legs = decode_packet(packet)
+            if len(self.legs) != len(self.route['targets']):
                 raise RuntimeError('the route has a different number of legs than the '
                                    'mission has targets')
             self.info(f'Using planned route from {route_file}: {len(packet)} byte packet, '
-                      f'{sum(len(leg) for leg in legs)} waypoints')
+                      f'{sum(len(leg) for leg in self.legs)} waypoints')
+        if self.came_from is None:
+            self.came_from = (self.route['start']['lat'], self.route['start']['lon'])
+        return len(self.route['targets'])
 
-        came_from = (route['start']['lat'], route['start']['lon'])
-        reached = 0
-        for number, target in enumerate(route['targets']):
-            name = target['model']
-            post = (target['lat'], target['lon'])
-            if legs is not None:
-                path = self.leg_path(legs[number])
-                if path is None:
-                    self.error(f'{name}: could not convert the route to map coordinates.')
-                    break
-                goal_lat, goal_lon = legs[number][-1]
-                self.info(f'{name}: post at {post[0]:.7f}, {post[1]:.7f}; '
-                          f'following a planned path through {len(legs[number])} waypoints')
-                self.followPath(path)
-            else:
-                goal_lat, goal_lon = standoff_point(post, came_from, standoff)
+    def _wait_task(self, stop_when=None):
+        """Wait for the current Nav2 task. False if aborted or stop_when() came true."""
+        while not self.isTaskComplete():
+            rclpy.spin_once(self, timeout_sec=0.05)
+            if self.aborted() or (stop_when is not None and stop_when()):
+                self.cancelTask()
+                self.drive(0, 0)
+                return False
+        return True
 
-                goal = GeoPose()
-                goal.position.latitude = goal_lat
-                goal.position.longitude = goal_lon
-                goal.orientation.w = 1.0   # heading at the goal is not checked
-
-                self.info(f'{name}: post at {post[0]:.7f}, {post[1]:.7f}; '
-                          f'driving to {goal_lat:.7f}, {goal_lon:.7f} '
-                          f'({standoff:.1f} m short)')
-                self.followGpsWaypoints([goal])
-            use_tag = self.get_parameter('final_approach').value
-            self.wanted_id = target['aruco_id'] if use_tag else None
-            self.sightings = []
-            locked_early = False
-            while not self.isTaskComplete():
-                rclpy.spin_once(self, timeout_sec=0.05)
-                if use_tag and self.post_estimate()[1]:
-                    self.cancelTask()
-                    locked_early = True
-                    self.info(f'{name}: tag {target["aruco_id"]} seen and locked; '
-                              'stopping GPS navigation')
-                    break
-
-            result = TaskResult.SUCCEEDED if locked_early else self.getResult()
-            rclpy.spin_once(self, timeout_sec=0.5)
+    def go_to_target(self, number):
+        """Drive to target `number` and do the tag approach. Returns (reached, message)."""
+        self._abort.clear()
+        standoff = self.get_parameter('standoff_m').value
+        target = self.route['targets'][number]
+        name = target['model']
+        post = (target['lat'], target['lon'])
+        if self.legs is not None:
+            path = self.leg_path(self.legs[number])
+            if path is None:
+                return False, f'{name}: could not convert the route to map coordinates'
+            goal_lat, goal_lon = self.legs[number][-1]
+            self.info(f'{name}: post at {post[0]:.7f}, {post[1]:.7f}; '
+                      f'following a planned path through {len(self.legs[number])} waypoints')
+            self.followPath(path)
+        else:
+            goal_lat, goal_lon = standoff_point(post, self.came_from, standoff)
+            goal = GeoPose()
+            goal.position.latitude = goal_lat
+            goal.position.longitude = goal_lon
+            goal.orientation.w = 1.0   # heading at the goal is not checked
+            self.info(f'{name}: post at {post[0]:.7f}, {post[1]:.7f}; '
+                      f'driving to {goal_lat:.7f}, {goal_lon:.7f} ({standoff:.1f} m short)')
+            self.followGpsWaypoints([goal])
+        use_tag = self.get_parameter('final_approach').value
+        self.wanted_id = target['aruco_id'] if use_tag else None
+        self.sightings = []
+        locked = lambda: use_tag and self.post_estimate()[1]      # noqa: E731
+        finished = self._wait_task(stop_when=locked)
+        if self.aborted():
+            self.wanted_id = None
+            return False, f'{name}: cancelled'
+        if not finished:
+            self.info(f'{name}: tag {target["aruco_id"]} seen and locked; stopping GPS navigation')
+        result = TaskResult.SUCCEEDED if not finished else self.getResult()
+        rclpy.spin_once(self, timeout_sec=0.5)
+        try:
             if result != TaskResult.SUCCEEDED:
                 dist = self.estimated_distance_to(*post)
                 dist_text = 'unknown' if dist is None else f'{dist:.2f} m'
-                self.error(f'{name}: navigation ended with {result.name}. '
-                           f'Estimated distance to post: {dist_text}. Stopping mission.')
-                break
+                return False, (f'{name}: navigation ended with {result.name}; '
+                               f'estimated distance to post {dist_text}')
             if use_tag:
                 gap = self.final_approach(name, target['aruco_id'])
                 if gap is None:
-                    self.error(f'{name}: could not find or reach tag {target["aruco_id"]}; '
-                               'stopped near the GPS point instead')
-                else:
-                    reached += 1
-                    self.info(f'{name}: ARRIVED. Front of rover {gap:.2f} m from the post centre '
+                    return False, (f'{name}: could not find or reach tag {target["aruco_id"]}; '
+                                   'stopped near the GPS point')
+                self.came_from = (goal_lat, goal_lon)
+                return True, (f'{name}: front of rover {gap:.2f} m from the post centre '
                               '(estimated from the tag and odometry)')
-            else:
-                dist = self.estimated_distance_to(*post)
-                dist_text = 'unknown' if dist is None else f'{dist:.2f} m'
-                reached += 1
-                self.info(f'{name}: arrived. Estimated distance to post: {dist_text} '
-                          f'(GPS estimate, not ground truth)')
+            dist = self.estimated_distance_to(*post)
+            self.came_from = (goal_lat, goal_lon)
+            return True, (f'{name}: arrived, estimated distance to post '
+                          f'{"unknown" if dist is None else f"{dist:.2f} m"} (GPS estimate)')
+        finally:
             self.wanted_id = None
-            came_from = (goal_lat, goal_lon)
 
-        self.info(f'Mission finished: {reached} of {len(route["targets"])} targets reached.')
+    def return_along(self, kind):
+        """Autonomous return (rule 1.e.xviii): retrace the driven path, or go to the start."""
+        self._abort.clear()
+        if kind == 'start':
+            start = (self.route or {}).get('start') if self.route else None
+            if start is None:
+                with open(self.get_parameter('mission_file').value) as f:
+                    start = yaml.safe_load(f)['route_finding']['start']
+            goal = GeoPose()
+            goal.position.latitude, goal.position.longitude = start['lat'], start['lon']
+            goal.orientation.w = 1.0
+            self.info('Returning to the mission start')
+            self.followGpsWaypoints([goal])
+        else:
+            if len(self.track) < 2:
+                return False, 'no recorded path to retrace'
+            path = Path()
+            path.header.frame_id = 'map'
+            pts = list(reversed(self.track))
+            for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+                pose = PoseStamped()
+                pose.header = path.header
+                pose.pose.position.x, pose.pose.position.y = x0, y0
+                yaw = math.atan2(y1 - y0, x1 - x0)
+                pose.pose.orientation.z, pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+                path.poses.append(pose)
+            self.info(f'Retracing {len(path.poses)} points of the driven path')
+            self.followPath(path)
+        if not self._wait_task():
+            return False, 'cancelled'
+        ok = self.getResult() == TaskResult.SUCCEEDED
+        if ok:
+            self.came_from = None
+        return ok, 'return finished' if ok else f'return ended with {self.getResult().name}'
+
+    def run(self):
+        """The whole mission on its own (without the state machine)."""
+        self.stow()
+        targets = self.setup()
+        reached = 0
+        for number in range(targets):
+            ok, message = self.go_to_target(number)
+            if ok:
+                reached += 1
+                self.info(f'ARRIVED. {message}')
+            else:
+                self.error(f'{message}. Stopping mission.')
+                break
+        self.info(f'Mission finished: {reached} of {targets} targets reached.')
 
 
 def main():

@@ -44,6 +44,7 @@ setup(
             'aruco_detector = tros_sldworks_pkg.aruco_detector:main',
             'keyboard_sim = tros_sldworks_pkg.keyboard_sim:main',
             'arm_pose = tros_sldworks_pkg.arm_pose:main',
+            'robot_state_machine = tros_sldworks_pkg.robot_state_machine:main',
         ],
     },
 )

@@ -182,7 +182,8 @@ command is given.
 
 - Start at the origin. Post 0 at (110, -100) on a knoll that is steep on its
   north and east sides. Post 1 at (164, -100), behind the knoll.
-- Hammer stand-in at (5, -3). No astronaut model.
+- No hammer or astronaut model in the world (the hammer was removed 2026-12-30;
+  `models/rock_hammer` is still in the package).
 
 **Rover model changes** (`urdf/robot_description.urdf.xacro`)
 
@@ -324,6 +325,30 @@ and `config/keyboard_k552.yaml`; edit the tool, not its output)
 - `config/keyboard_k552.yaml` has every key's centre in the keyboard frame and
   in the world, and the marker and display positions: the starting point for
   the typing code.
+
+## Robot state machine
+
+`robot_state_machine` runs the rover in all four missions:
+- **Mission layer:** choose the mission, then setup, running (with the rules' clock) and
+  finished. Each mission has its own allowed autonomous tasks and a checklist of its scored
+  sub-tasks.
+- **Control layer:** who is in control (scored by the judges) and the LED.
+- **Tasks:** Route-Finding, Astronaut Assistance, typing, goto, area search, pick and place,
+  arm poses, Astrobiology panorama, site record, sample, analyse and cache, and returns.
+- **Recovery:** faults and radio loss are handled the way the rules score them.
+
+Full description, diagrams, interfaces and test results:
+[`STATE_MACHINE.md`](STATE_MACHINE.md).
+
+**Works in the sim:** Route-Finding, the returns, goto, area search, arm poses, the
+Astrobiology panorama and site records, and Follow / Stay / Come (given an astronaut
+position).
+
+**Not built yet:**
+- the person tracker, command recognition and object detectors
+- pick and place, and typing
+- the science hardware steps
+- the LED driver
 
 ## Arm (MoveIt)
 
