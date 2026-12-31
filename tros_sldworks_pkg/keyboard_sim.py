@@ -7,9 +7,10 @@ the computer behind it would do:
 - A key registers when pushed past its actuation point (2.0 mm for the red
   switch) and must come back above its release point (1.6 mm) before it can
   register again.
-- Holding a key repeats it, as an operating system does: after repeat_delay_s
-  (0.5 s) it types again repeat_rate_hz (30) times a second. So a press held
-  too long gives a double letter, which is the failure the rules mention.
+- No auto-repeat by default: the competition keyboard is set up so a held key types
+  once (Q&A Equipment Servicing Q3). Set repeat_delay_s > 0 (e.g. 0.5) to make a held
+  key repeat repeat_rate_hz times a second after that delay, as a normal computer
+  would.
 - Shift and Caps Lock work. Backspace deletes. Enter starts a new line. Other
   keys (Esc, F-keys, arrows, Ctrl, ...) are reported but type nothing.
 
@@ -47,7 +48,7 @@ class KeyboardSim(Node):
                                'config', 'keyboard_k552.yaml')
         self.declare_parameter('layout_file', default)
         self.declare_parameter('world', 'equipment_servicing')
-        self.declare_parameter('repeat_delay_s', 0.5)
+        self.declare_parameter('repeat_delay_s', 0.0)    # 0: no auto-repeat (as at URC)
         self.declare_parameter('repeat_rate_hz', 30.0)
         self.declare_parameter('show_on_display', True)
 
@@ -79,7 +80,8 @@ class KeyboardSim(Node):
                                        self.get_logger())
         self.get_logger().info(
             f'{len(self.keys)} keys; registers at {switch["actuation_mm"]} mm, releases at '
-            f'{switch["release_mm"]} mm; auto-repeat after {self.repeat_delay} s')
+            f'{switch["release_mm"]} mm; '
+            + (f'auto-repeat after {self.repeat_delay} s' if self.repeat_delay > 0 else 'no auto-repeat'))
 
     def now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -104,7 +106,7 @@ class KeyboardSim(Node):
                     self.repeat_key = None
 
     def _on_tick(self):
-        if not self.repeat_key:
+        if not self.repeat_key or self.repeat_delay <= 0:
             return
         name, since, last = self.repeat_key
         now = self.now()

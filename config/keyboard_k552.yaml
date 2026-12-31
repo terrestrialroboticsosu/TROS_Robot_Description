@@ -27,48 +27,48 @@ keyboard_pose_world:
 markers:
   1:
     corner: top_left
-    size_m: 0.02
+    size_m: 0.015
     center_k:
-    - -0.193
-    - 0.0495
+    - -0.1873
+    - 0.071
     - 0.0008
     center_world:
     - -0.0008
-    - 0.193
-    - 0.8495
+    - 0.1873
+    - 0.871
   4:
     corner: top_right
-    size_m: 0.02
+    size_m: 0.015
     center_k:
-    - 0.193
-    - 0.0495
+    - 0.1873
+    - 0.071
     - 0.0008
     center_world:
     - -0.0008
-    - -0.193
-    - 0.8495
+    - -0.1873
+    - 0.871
   2:
     corner: bottom_left
-    size_m: 0.02
+    size_m: 0.015
     center_k:
-    - -0.193
-    - -0.0495
+    - -0.1873
+    - -0.071
     - 0.0008
     center_world:
     - -0.0008
-    - 0.193
-    - 0.7505
+    - 0.1873
+    - 0.729
   3:
     corner: bottom_right
-    size_m: 0.02
+    size_m: 0.015
     center_k:
-    - 0.193
-    - -0.0495
+    - 0.1873
+    - -0.071
     - 0.0008
     center_world:
     - -0.0008
-    - -0.193
-    - 0.7505
+    - -0.1873
+    - 0.729
 display:
   size_m:
   - 0.0848

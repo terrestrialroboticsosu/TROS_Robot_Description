@@ -18,9 +18,13 @@ Sources (rules 1.d.ii, Equipment Servicing, "Autonomous Typing"):
 - Keyboard: Redragon K552, 87-key tenkeyless US layout, 354 x 123 x 37 mm.
   Mounted vertically. Key travel 4 mm; actuation about 2 mm at 40-55 g
   (Outemu red; the blue variant is about 2.3 mm at 60 g, see --switch).
-- Markers: 2 x 2 cm, DICT_4X4_50, "by the corners". The rules' picture uses
-  id 1 top-left, 4 top-right, 2 bottom-left, 3 bottom-right, just outside the
-  keyboard's left and right ends. The real placement may differ a little.
+- Markers: 2 x 2 cm, DICT_4X4_50, "by the corners". Measured from the rules'
+  picture (page 5, scaled by the keyboard's 354 mm width): id 1 top-left,
+  4 top-right, 2 bottom-left, 3 bottom-right, centres 187 mm either side of the
+  keyboard centre and 71 mm above/below it, i.e. diagonally outside each corner
+  (about 10 mm past the end and the top/bottom edge). The 2 cm includes the
+  white border, so the black square is 15 mm. The real placement may differ a
+  little.
 - Display: the rules link a Waveshare 4.2 inch e-ink display (Amazon
   B074NR1SW2; 400 x 300, active area about 85 x 64 mm, module board about
   103 x 78.5 mm). Dark text on a light, non-glowing background, placed above
@@ -279,8 +283,9 @@ def write_lander(k_rot, k_pos, display):
                    '</geometry><material><ambient>0.02 0.02 0.02 1</ambient>'
                    '<diffuse>0.03 0.03 0.03 1</diffuse></material></visual>')
     markers = {}
-    mx, my = CASE[0] / 2 + 0.016, CASE[1] / 2 - 0.012
-    white = 0.02 * 8 / 6                     # 2 cm black square plus its white border
+    mx, my = 0.1873, 0.0710                  # centres, from the rules' picture
+    white = 0.02                             # 2 cm including the white border
+    black = white * 6 / 8                    # the 6-cell black square (15 mm)
     for marker_id, (x, y), corner in [(1, (-mx, my), 'top_left'), (4, (mx, my), 'top_right'),
                                       (2, (-mx, -my), 'bottom_left'),
                                       (3, (mx, -my), 'bottom_right')]:
@@ -288,7 +293,7 @@ def write_lander(k_rot, k_pos, display):
         visuals.append(textured_plane(
             f'marker_{marker_id}', in_world((x, y, 0.0008)), (white, white),
             f'model://urc_lander/materials/textures/aruco_4x4_50_{marker_id}.png', rpy))
-        markers[marker_id] = dict(corner=corner, size_m=0.02, center_k=[x, y, 0.0008],
+        markers[marker_id] = dict(corner=corner, size_m=round(black, 4), center_k=[x, y, 0.0008],
                                   center_world=in_world((x, y, 0.0008)).round(5).tolist())
 
     # Display: module outline and the e-ink area; keyboard_sim adds the text.
