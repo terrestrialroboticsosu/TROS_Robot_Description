@@ -326,6 +326,35 @@ and `config/keyboard_k552.yaml`; edit the tool, not its output)
   in the world, and the marker and display positions: the starting point for
   the typing code.
 
+## Astronaut tracker
+
+`astronaut_tracker` finds the team's astronaut with the lidar (person-sized objects, all
+round) and the chassis camera (lime-green suit colour). It tracks them, outside the camera
+view too, and publishes `/astronaut/pose` for the state machine.
+
+In the sim, with the walking astronaut model (`astronaut_sim`), Follow, Stay and Come driven
+by it all stopped within 3 m (1.6-2.1 m), with a median position error of 0.08 m. Details and
+next steps (gestures, objects to pick up): [`PERCEPTION.md`](PERCEPTION.md).
+
+## Astronaut gestures
+
+`gesture_recognizer` turns the astronaut's body keypoints into commands:
+- beckon = follow
+- T = stay
+- Y = come
+- L = fetch
+- X = give
+
+The gestures are chosen so standing or walking can't trigger them. Poses are held 2 s, and
+the beckon is repeated 3 times.
+
+In the sim, with stand-in keypoints from the moving-arm astronaut, the whole sequence ran on
+gestures alone with no false triggers. While waiting, the rover eases back to 3.5 m so raised
+arms stay in the camera. The URDF chassis camera is now 0.5 m higher (about 0.8 m up), as on
+the real robot.
+
+Next: the real pose model, tested on team videos. Details: [`PERCEPTION.md`](PERCEPTION.md).
+
 ## Robot state machine
 
 `robot_state_machine` runs the rover in all four missions:

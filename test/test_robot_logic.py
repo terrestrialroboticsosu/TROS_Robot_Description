@@ -110,9 +110,12 @@ def astro_ready():
     a = r.handle('START', task='astro')
     assert r.state == 'auto.astro.drive_to' and started(a)[1] == 'goto_gnss'
     a = finish(r, a)
+    assert r.state == 'auto.astro.facing' and started(a)[1] == 'search_astronaut'
+    a = finish(r, a)
     assert r.state == 'auto.astro.arrived' and r.led() == 'green_flash'
-    r.handle('TIMEOUT', name='astro_arrived')
+    a = r.handle('TIMEOUT', name='astro_arrived')
     assert r.state == 'auto.astro.waiting'
+    assert started(a)[1:] == ('watch_astronaut', {'move': True})      # backs off to see gestures
     return r
 
 
@@ -121,7 +124,8 @@ def test_astronaut_assistance_full_sequence():
     a = r.handle('ASTRO_CMD', cmd='follow', source='gesture')
     assert r.state == 'auto.astro.follow' and started(a)[1] == 'follow'
     a = r.handle('ASTRO_CMD', cmd='stay', source='voice')
-    assert r.state == 'auto.astro.stay' and started(a)[1] == 'hold' and ('cancel',) in a
+    assert r.state == 'auto.astro.stay' and ('cancel',) in a
+    assert started(a)[1:] == ('watch_astronaut', {'move': False})     # Stay: only turns on the spot
     a = r.handle('ASTRO_CMD', cmd='fetch', source='voice')
     a = finish(r, a)
     assert r.state == 'auto.astro.waiting' and r.m.holding == 'rock_hammer'

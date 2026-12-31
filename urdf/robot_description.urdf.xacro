@@ -99,7 +99,9 @@
 <joint name="camera_joint" type="fixed">
   <parent link="chassis_link"/>
   <child link="camera_link"/>
-  <origin xyz="0.0 0.025 -0.165" rpy="-1.57079632679 1.57079632679 0"/> <!-- Adjust position (x, y, z) relative to chassis -->
+  <!-- Raised 0.5 m to match the real robot, where the camera sits about 0.8 m above the ground
+       (on the real robot it is about 0.5 m higher than the chassis mount used before). -->
+  <origin xyz="0.0 0.525 -0.165" rpy="-1.57079632679 1.57079632679 0"/>
 </joint>
 
 <!-- Optical Link to align Gazebo frame (X-forward, Y-left, Z-up) with ROS Optical frame (X-right, Y-down, Z-forward) -->

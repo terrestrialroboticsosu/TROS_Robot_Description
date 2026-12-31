@@ -265,7 +265,13 @@ class RobotLogic:
         task, step = (state.split('.') + ['', ''])[1:3]
         s, m, args = self.s, self.m, self.m.task_args.get(task, {})
         if step in ('self_stopped', 'done', 'waiting', 'stay'):
-            self._start('hold', actions)
+            if task == 'astro' and step in ('waiting', 'stay'):
+                # Keep the astronaut in the chassis camera so gestures are seen: while waiting,
+                # also ease back to the viewing distance (with the camera ~0.8 m up, raised
+                # arms leave the frame closer than ~2.5-2.9 m); during Stay only turn on the spot.
+                self._start('watch_astronaut', actions, move=(step == 'waiting'))
+            else:
+                self._start('hold', actions)
             if task == 'astro':
                 m.astro_last_step = step if step != 'self_stopped' else m.astro_last_step
             return actions
@@ -279,15 +285,16 @@ class RobotLogic:
             elif step == 'goto':
                 self._start('route_target', actions, index=m.route_target)
         elif task == 'astro':
-            if step not in ('searching',):
+            if step not in ('searching', 'facing'):
                 m.astro_last_step = step
             if step == 'drive_to':
-                self._start('goto_gnss', actions, point=s.astronaut_gnss, radius=s.astronaut_radius_m)
+                self._start('goto_gnss', actions, point=s.astronaut_gnss, radius=s.astronaut_radius_m,
+                            stop_short_m=s.astronaut_radius_m - 1.0)
             elif step in ('follow', 'come'):
                 self._start(step, actions)
             elif step == 'returning':
                 self._start('come', actions)
-            elif step == 'searching':
+            elif step in ('searching', 'facing'):
                 self._start('search_astronaut', actions)
             elif step == 'fetch':
                 self._start('pick', actions, object='rock_hammer')
@@ -560,7 +567,7 @@ class RobotLogic:
             if cmd not in ASTRO_COMMANDS:
                 a.append(('say', f'unknown astronaut command {cmd}'))
                 return a
-            if step == 'drive_to':
+            if step in ('drive_to', 'facing'):
                 a.append(('say', f'ignoring "{cmd}": still driving to the astronaut'))
                 return a
             if cmd == 'give' and not m.holding:
@@ -574,9 +581,15 @@ class RobotLogic:
         if step == 'drive_to':
             if event == 'DONE':
                 self._tick('drive_to_astronaut', a)
-                return self._enter('auto.astro.arrived', a)
+                return self._enter('auto.astro.facing', a)      # turn to find and face them
             if event == 'FAILED':
                 return self._self_stop(d.get('reason', 'did not reach the astronaut'), a)
+        elif step == 'facing':
+            if event == 'DONE':
+                return self._enter('auto.astro.arrived', a)
+            if event == 'FAILED':
+                a.append(('say', 'at the GNSS point but the astronaut is not in sight; waiting'))
+                return self._enter('auto.astro.arrived', a)
         elif step == 'arrived':
             if (event == 'TIMEOUT' and d.get('name') == 'astro_arrived') or event == 'CONTINUE':
                 return self._enter('auto.astro.waiting', a)

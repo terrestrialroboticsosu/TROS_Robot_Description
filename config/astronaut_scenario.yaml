@@ -1,0 +1,26 @@
+# Script for the simulated astronaut (astronaut_sim), in world metres (x east, y north) and
+# seconds of sim time after the scenario starts. Modelled on the Astronaut Assistance
+# sequence (rules 1.e.v-x, commands in the order of Q&A Autonomy Q13).
+#
+# keyframes: [t, x, y]. The astronaut walks straight between keyframes; a repeated position
+#   means standing still (it then turns to face the rover).
+# motions: [from, to, motion]. Gestures: beckon (follow), T (stay), Y (come), L (fetch),
+#   X (give). Everyday motions that must NOT trigger anything: wave, scratch, hips. Outside
+#   these, the arms hang (idle) or swing (walk).
+start_delay_s: 5.0
+keyframes:
+  - [0,    8.0,  -6.0]    # at the start point, waiting for the rover
+  - [40,   8.0,  -6.0]
+  - [65,  22.0, -12.0]    # Follow: walks ~15 m (about 0.6 m/s)
+  - [75,  22.0, -12.0]    # stops; the rover should stop within 3 m
+  - [110, 40.0, -20.0]    # Stay: walks ~20 m away while the rover waits
+  - [400, 40.0, -20.0]    # waits for the rover to come
+motions:
+  - [8,   13,  wave]      # waving at the judges while the rover drives up
+  - [27,  34,  hips]      # hands on hips while the rover settles
+  - [34,  39,  beckon]    # FOLLOW (gesture, 15 points)
+  - [66,  69.5, T]        # STAY
+  - [70,  74,  scratch]   # hand on the helmet
+  - [112, 117, wave]      # waving at someone, 20 m from the rover: must not mean "come"
+  - [120, 124.5, Y]       # COME (not the expected next command after stay, so held longer)
+  - [175, 178.5, X]       # GIVE

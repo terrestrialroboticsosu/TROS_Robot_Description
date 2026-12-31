@@ -67,6 +67,19 @@
       <pose>164 -100 28.84 0 0 0.5</pose>
     </include>
 
+    <!-- Astronaut Assistance (rule 1.e.v): the team's astronaut at the start GNSS point
+         (mission_2027.yaml astronaut_start). Moved by astronaut_sim. -->
+    <include>
+      <uri>model://astronaut</uri>
+      <name>astronaut</name>
+      <pose>8 -6 31.53 0 0 3.14</pose>
+    </include>
+    <!-- its arms, posed by astronaut_sim for gestures -->
+    <include><uri>model://astronaut_upper_arm</uri><name>astronaut_upper_l</name><pose>8 -5.77 32.9 0 0 0</pose></include>
+    <include><uri>model://astronaut_forearm</uri><name>astronaut_fore_l</name><pose>8 -5.77 32.9 0 0 0</pose></include>
+    <include><uri>model://astronaut_upper_arm</uri><name>astronaut_upper_r</name><pose>8 -6.23 32.9 0 0 0</pose></include>
+    <include><uri>model://astronaut_forearm</uri><name>astronaut_fore_r</name><pose>8 -6.23 32.9 0 0 0</pose></include>
+
     <!-- Site terrain: 1024 m square cut from the lidar DEM, coloured with
          an aerial photo (see models/urc_terrain/model.config for the source).
          Regenerate with tools/make_terrain.py.

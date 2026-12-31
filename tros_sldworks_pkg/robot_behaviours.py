@@ -11,6 +11,7 @@ like the route mission.
     hold                stay still (Stay!, waiting for a command, stopped by itself)
     follow              keep follow_distance_m from the astronaut until cancelled
     come                drive to the astronaut and stop within come_distance_m
+    watch_astronaut     wait facing the astronaut, backing off to watch_distance_m (move=True)
     search_astronaut    turn on the spot until the astronaut is seen again
     search_area         sweep an area in lanes until /search/found reports the object
     arm_pose            move the arm to a named MoveIt pose (config/moveit/tros_rover.srdf)
@@ -58,6 +59,7 @@ class Behaviours:
         p = self.tk.declare_parameter
         p('follow_distance_m', 2.0)       # rule: stop within 3 m of the astronaut
         p('come_distance_m', 2.0)
+        p('watch_distance_m', 3.5)        # astronaut fully in the chassis camera, arms raised (camera ~0.8 m up)
         p('astronaut_timeout_s', 2.0)
         p('max_speed', 0.8)
         p('data_dir', os.path.expanduser('~/urc_data'))
@@ -206,15 +208,23 @@ class Behaviours:
         ok, message = self.tk.return_along(kind)
         return ('DONE', message) if ok else ('FAILED', message)
 
-    def b_goto_gnss(self, point, radius=1.0):
+    def b_goto_gnss(self, point, radius=1.0, stop_short_m=0.0):
+        """Drive to a lat/lon point; with stop_short_m, stop that far before it (e.g. 2 m
+        before the astronaut standing on the point, inside the rules' 3 m)."""
         if point is None:
             return 'FAILED', 'no point given'
         self.tk.waitUntilNav2Active(localizer='robot_localization')
         goal = GeoPose()
         goal.position.latitude, goal.position.longitude = float(point[0]), float(point[1])
         goal.orientation.w = 1.0
+        target = self.tk.to_map(*point) if stop_short_m > 0 else None
+        close = (lambda: self.tk.odom is not None and target is not None             # noqa: E731
+                 and math.hypot(target[0] - self.tk.odom.x, target[1] - self.tk.odom.y) <= stop_short_m)
         self.tk.followGpsWaypoints([goal])
-        if not self.tk._wait_task():
+        if not self.tk._wait_task(stop_when=close if stop_short_m > 0 else None):
+            if close():
+                dist = math.hypot(target[0] - self.tk.odom.x, target[1] - self.tk.odom.y)
+                return 'DONE', f'{dist:.1f} m from the point'
             return 'FAILED', 'cancelled'
         result = self.tk.getResult()
         dist = self.tk.estimated_distance_to(*point) if self.tk.from_ll.service_is_ready() else None
@@ -229,6 +239,28 @@ class Behaviours:
         while not self.tk.aborted():
             self.tk.drive(0, 0)
             self.spin()
+        return 'DONE', None
+
+    def b_watch_astronaut(self, move=True):
+        """Wait for a command watching the astronaut: keep facing them, and (move) back off
+        to watch_distance_m if closer, so gestures with raised arms stay in the camera.
+        Never gives up: if the astronaut is out of sight it just holds still."""
+        if not self._ready():
+            return 'FAILED', 'cancelled'
+        keep = self.param('watch_distance_m')
+        while not self.tk.aborted():
+            self.spin()
+            xy = self.astronaut_xy()
+            if xy is None:
+                self.tk.drive(0, 0)
+                continue
+            x, y, yaw = self.tk.local_pose
+            dist = math.hypot(xy[0] - x, xy[1] - y)
+            error = math.remainder(math.atan2(xy[1] - y, xy[0] - x) - yaw, 2 * math.pi)
+            turn = 0.0 if abs(error) < 0.15 else max(-0.5, min(0.5, 1.2 * error))
+            back = -0.3 if move and dist < keep - 0.4 and abs(error) < 0.5 else 0.0
+            self.tk.drive(back, turn)
+        self.tk.drive(0, 0)
         return 'DONE', None
 
     def b_follow(self):
@@ -261,14 +293,29 @@ class Behaviours:
         turned, last = 0.0, self.tk.local_pose[2]
         while not self.tk.aborted() and turned < max_turn:
             self.spin()
-            if self.astronaut_xy() is not None:
-                self.tk.drive(0, 0)
-                return 'DONE', 'astronaut seen'
+            xy = self.astronaut_xy()
+            if xy is not None:
+                return self.face(xy)
             yaw = self.tk.local_pose[2]
             turned += abs(math.remainder(yaw - last, 2 * math.pi))
             last = yaw
             self.tk.drive(0.0, 0.4)
         return 'FAILED', 'astronaut not seen after a full turn'
+
+    def face(self, xy, timeout_s=15.0):
+        """Turn on the spot to face xy (the astronaut, kept up to date)."""
+        end = time.monotonic() + timeout_s
+        while not self.tk.aborted() and time.monotonic() < end:
+            self.spin()
+            xy = self.astronaut_xy() or xy
+            x, y, yaw = self.tk.local_pose
+            error = math.remainder(math.atan2(xy[1] - y, xy[0] - x) - yaw, 2 * math.pi)
+            if abs(error) < 0.12:
+                self.tk.drive(0, 0)
+                return 'DONE', f'facing the astronaut, {math.hypot(xy[0] - x, xy[1] - y):.1f} m away'
+            self.tk.drive(0.0, max(0.25, min(0.6, abs(error))) * math.copysign(1, error))
+        self.tk.drive(0, 0)
+        return 'DONE', 'astronaut seen'
 
     def b_search_area(self, point, radius=15.0, object=''):
         """Lanes across a square of side 2*radius around point, watching /search/found."""

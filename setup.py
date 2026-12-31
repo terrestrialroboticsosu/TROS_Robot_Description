@@ -45,6 +45,9 @@ setup(
             'keyboard_sim = tros_sldworks_pkg.keyboard_sim:main',
             'arm_pose = tros_sldworks_pkg.arm_pose:main',
             'robot_state_machine = tros_sldworks_pkg.robot_state_machine:main',
+            'astronaut_tracker = tros_sldworks_pkg.astronaut_tracker:main',
+            'astronaut_sim = tros_sldworks_pkg.astronaut_sim:main',
+            'gesture_recognizer = tros_sldworks_pkg.gesture_recognizer:main',
         ],
     },
 )

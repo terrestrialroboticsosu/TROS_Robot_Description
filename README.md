@@ -33,6 +33,8 @@ Detailed status, test results and design reasoning: [`docs/HANDOFF.md`](docs/HAN
 | Route-Finding mission: DEM route, GPS driving, ArUco final approach | Runs end to end in the sim; stops 0.6–0.7 m from each post (rule: 1 m) |
 | Lidar terrain cost layer | Experimental, off by default |
 | Arm: MoveIt with named poses (`stowed`, `ready`); mission stows the arm before driving | Working in the sim |
+| Astronaut tracker (lidar + camera, lime-green suit) | Working in the sim: Follow / Stay / Come driven by it, within 3 m every time |
+| Astronaut gestures (rule-based classifier on body keypoints) | Working in the sim on stand-in keypoints: all four commands by gesture, no false triggers; real pose model not yet |
 | Robot state machine, all four missions: mission clock and checklists, Route-Finding, returns, goto, area search, arm poses, Follow / Stay / Come, Astrobiology panorama and site records | Working in the sim. Not built yet: astronaut tracking, command recognition, object detectors, pick and place, typing, science hardware steps |
 | Equipment Servicing: simulated keyboard, markers, e-ink display | Working; **the arm does not type yet** |
 | Real robot, wheels (4× MKS XDrive Mini + REV NEO, over CAN or USB) | Tested on one motor and on a virtual CAN bus with four emulated drives |
@@ -83,7 +85,7 @@ both EKFs and RViz. Worlds (from `config/worlds.yaml`):
 
 | `world:=` | Contents |
 |---|---|
-| `autonomy` (default) | Competition terrain with the two ArUco posts |
+| `autonomy` (default) | Competition terrain with the two ArUco posts and the astronaut (moved by `astronaut_sim`) |
 | `delivery`, `astrobiology` | Competition terrain, nothing placed yet |
 | `equipment_servicing` | Lander front with the K552 keyboard, corner markers and e-ink display; also starts `keyboard_sim` |
 
@@ -278,6 +280,9 @@ All in `tros_sldworks_pkg/`, run with `ros2 run tros_sldworks_pkg <name>`.
 | `aruco_detector` | ArUco detection and pose (DICT_4X4_50); works with OpenCV 4.6 and 5 | `/aruco/detections` (Detection3DArray), `/aruco/poses` |
 | `lidar_terrain` | Experimental: elevation map from the VLP-16, levelled with the IMU, scored for slope and steps into the costmaps | Lidar in, costmap layer out |
 | `robot_state_machine` | The rover's state machine for all four missions: mission clock and checklist, control mode, LED, autonomous tasks, returns, recovery ([docs](docs/STATE_MACHINE.md)) | `/robot/command`, `/astronaut/command`, `/astronaut/pose`, `/search/found` in; `/robot/state`, `/robot/mission`, `/robot/led`, `/mission/mode_request` out |
+| `astronaut_tracker` | Finds and tracks the team's astronaut: lidar person candidates, suit colour from the camera ([docs](docs/PERCEPTION.md)) | `/velodyne_points`, `/chassis_camera/*` in; `/astronaut/pose`, `/astronaut/status`, `/astronaut/image_box` out |
+| `gesture_recognizer` | Astronaut gestures to commands: beckon = follow, T = stay, Y = come, L = fetch, X = give ([docs](docs/PERCEPTION.md)) | `/astronaut/keypoints` in; `/astronaut/command` out |
+| `astronaut_sim` | Sim only: walks and gestures the astronaut model along `config/astronaut_scenario.yaml`, and publishes stand-in keypoints | `/astronaut/true_pose`, `/astronaut/keypoints` out |
 | `arm_pose` | Moves the arm to a named pose from the SRDF through MoveIt: `arm_pose stowed` | `/move_action` (MoveIt) |
 | `keyboard_sim` | Turns simulated key presses into text like a real keyboard (register at 2.0 mm, no auto-repeat as at URC, Shift, Caps Lock, Backspace, Enter) and shows it on the e-ink display | `/keyboard/text`, `/keyboard/events`, `/keyboard/clear` |
 

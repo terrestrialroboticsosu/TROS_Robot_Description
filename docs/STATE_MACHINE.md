@@ -141,7 +141,8 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
     [*] --> drive_to: start astro
-    drive_to --> arrived: within 3 m
+    drive_to --> facing: 2 m from the GNSS point
+    facing --> arrived: astronaut found and faced
     arrived --> waiting
     waiting --> follow: follow
     follow --> stay: stay
@@ -297,6 +298,7 @@ Parameters:
   `mission_2027.yaml`).
 - **Behaviour tuning:**
   - `follow_distance_m` (2.0), `come_distance_m` (2.0), `astronaut_timeout_s` (2.0)
+  - `watch_distance_m` (3.5): while waiting for a command the rover faces the astronaut and eases back to this, so gestures with raised arms stay in the camera; during Stay it only turns on the spot
   - `max_speed` (0.8), `search_lane_m` (8.0)
   - `data_dir` (`~/urc_data`), `panorama_image_topic`, `closeup_image_topic`
 - The route mission's parameters (`route_file`, ...).
@@ -313,7 +315,8 @@ Parameters:
 | Arm to a named MoveIt pose | Works (sim) |
 | Astrobiology panorama frames with headings, site record with GNSS accuracy and close-up | Works (sim); panorama stitching not built |
 | Follow, Stay, Come, search for the astronaut | Work (sim), given `/astronaut/pose` |
-| Astronaut tracker (`/astronaut/pose`), command recognition (`/astronaut/command`) | **Not built** |
+| Astronaut tracker (`/astronaut/pose`) | Works (sim): `astronaut_tracker`, see [PERCEPTION.md](PERCEPTION.md) |
+| Command recognition (`/astronaut/command`) | Gestures work in the sim (`gesture_recognizer`, stand-in keypoints); voice, cards and the real pose model **not built** |
 | Object detectors for search (`/search/found`) | **Not built** |
 | Pick and place (hammer, delivery objects, cache) | **Not built**: stop with "not implemented yet" |
 | Keyboard localisation and typing | **Not built**: stop with "not implemented yet" |
