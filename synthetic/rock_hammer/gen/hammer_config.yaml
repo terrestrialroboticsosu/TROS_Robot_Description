@@ -1,0 +1,115 @@
+# Rock pick hammer synthetic data (URC 2027 Autonomy, Astronaut Assistance "Fetch").
+# Based on the FOD pipeline's config (FODModel/config.yaml); the FOD data on H:\FODData is only read.
+
+paths:
+  assets_dir: H:/RoverHammer/assets/polyhaven   # where download_polyhaven.py puts this pipeline's assets
+  assets_dirs:                            # searched in order; HDRIs, ground textures, clutter models
+    - H:/FODData/assets                   # FOD downloads (read only)
+    - H:/RoverHammer/assets/polyhaven     # this pipeline's downloads (tools, desert textures)
+  hammer_dir: H:/RoverHammer/out          # rock_hammer_steel.stl (hammer_mesh.py), grip STLs (hammer_cad.py)
+  metal_dir: H:/RoverHammer/assets/ambientcg/Metal011_1K-JPG
+  output_dir: H:/RoverHammer/synth_raw
+  dataset_dir: H:/RoverHammer/dataset_synth
+
+classes:
+  - rock_hammer
+
+# Cameras. The rover's cameras rarely look down: mostly near-horizontal views.
+cameras:
+  chassis:                    # chassis colour camera (URDF chassis_camera): 1600x1200, hfov 1.21 rad
+    prob: 0.8
+    native_width: 1600
+    native_height: 1200
+    hfov_rad: 1.21
+    height_m: [0.65, 0.95]    # ~0.8 m on the real robot, plus terrain and pitch of the rover
+    pitch_deg: [0, 20]        # downward tilt from horizontal
+    roll_deg: 4
+    target_dist_m: [1.2, 10.0]
+  arm:                        # elbow camera (Arducam, 75 deg), for approaching and picking up
+    prob: 0.2
+    native_width: 1600
+    native_height: 1200
+    hfov_rad: 1.309
+    height_m: [0.25, 0.6]
+    pitch_deg: [5, 30]
+    roll_deg: 6
+    target_dist_m: [0.4, 2.0]
+  render_width: 1280
+  views_per_scene: 6
+  yaw_jitter_frac: 0.8        # hammer anywhere across the image width (fraction of half the hfov)
+  miss_prob: 0.08             # views aimed away from the hammer (negatives)
+
+render:
+  gpu_device: OPTIX
+  samples: 64
+  noise_threshold: 0.02
+  denoiser: INTEL
+  max_bounces: 6              # metal needs a few glossy bounces
+
+scene:                        # ground, as in the FOD pipeline
+  patch_size_m: 24.0          # larger: the cameras look across the ground, out to ~10 m
+  patch_resolution_m: 0.03
+  edge_fade_m: 2.0
+  far_ground_m: 400.0
+  displacement_rel: [0.008, 0.02]
+  displacement_max_m: 0.06
+  undulation_m: [0.0, 0.25]   # gentle desert relief
+  rut_prob: 0.3
+  rut_depth_m: [0.01, 0.05]
+  texture_tint: 0.12
+  texture_exclude: [coast_sand_rocks_02, rocky_terrain_02]   # green moss, not the desert site
+
+lighting:
+  hdri_strength: [0.5, 1.6]
+
+hammer:
+  empty_scene_prob: 0.12      # no hammer (negatives)
+  side_tilt_deg: 0.75         # lying on its side, the 32 mm grip lifts the handle end
+  bury_prob: 0.25             # partly sunk into loose ground
+  bury_frac: [0.05, 0.35]     # of its thickness
+  decimate_steel_to: 150000   # faces (the distance-field mesh has ~780k)
+  steel:
+    color_scale: [1.45, 1.75]     # x the (desaturated) Metal011 colour map (~0.36 linear)
+    roughness_offset: [-0.08, 0.1]
+    anisotropic: [0.2, 0.6]
+    grain_tile_m: [0.09, 0.16]
+  grip:
+    yellow_srgb: [231, 190, 56]
+    yellow_jitter: 10
+    black_srgb: [40, 40, 40]
+    black_jitter: 8
+    roughness: [0.35, 0.6]
+  dust_prob: 0.45
+  dust_amount: [0.0, 0.35]
+
+distractors:
+  scatter_radius_m: 6.0
+  pebbles: [40, 260]
+  pebble_size_m: [0.008, 0.12]
+  dark_pebble_frac: 0.25
+  sticks: [0, 14]
+  stick_length_m: [0.05, 0.45]
+  models: [0, 8]              # Poly Haven rocks/branches, random size
+  model_size_m: [0.05, 0.6]
+  tools: [0, 3]               # look-alike tools at real size (hard negatives)
+  tool_min_dist_m: 0.4        # from the hammer
+  tool_models: [cross_pein_hammer, wooden_hammer_01, hatchet, combination_wrench, adjustable_wrench,
+                pipe_wrench, screwdriver, flathead_screwdriver, pliers, tongue_groove_pliers,
+                crowbar_01, ratchet_wrench, trowel_01, rusted_hacksaw]
+
+labels:
+  min_pixels: 30
+  min_box_side_px: 4
+
+# extra Poly Haven downloads for this pipeline: FODModel's scripts/download_polyhaven.py with this
+# file as --config downloads into paths.assets_dir
+polyhaven:
+  texture_resolution: 2k
+  hdri_resolution: 2k
+  hdri_count: 0               # HDRIs come from the FOD downloads
+  hdri_exclude_categories: [night, indoor, studio, urban, artificial light, pure skies]
+  textures: [sandstone_cracks, rocky_terrain, rocky_terrain_02, dry_riverbed_rock, gravelly_sand,
+             aerial_sand, coast_sand_rocks_02, red_mud_stones, dry_ground_rocks]
+  models: [cross_pein_hammer, wooden_hammer_01, hatchet, combination_wrench, adjustable_wrench,
+           pipe_wrench, screwdriver, flathead_screwdriver, pliers, tongue_groove_pliers, crowbar_01,
+           ratchet_wrench, trowel_01, rusted_hacksaw, namaqualand_boulder_02, namaqualand_rocks_01]
