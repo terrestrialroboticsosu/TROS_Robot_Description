@@ -101,8 +101,19 @@ P01_D08_A00_noon_1,P01,1.80,t-shirt,8,0,noon,0.8,Pixel 8,no,
 ## Labelling
 
 There's no need to label by hand while recording. The fixed order and the spoken cues are
-enough to find each item's start and end later. A labelling script comes with the pose model
-node: it finds the cues and makes a label file per clip, for a quick check by eye.
+enough to find each item's start and end later. A labelling script will find the cues and make
+a label file per clip, for a quick check by eye; it isn't written yet.
+
+To run the pose model and the gesture classifier on the clips now:
+
+```
+pip install ultralytics opencv-python
+python3 tools/gesture_video.py clips/*.mp4 --out results/ --annotate
+```
+
+It prints every command it fires, with its time. Each round should give follow, stay, fetch,
+come and give at the beckon, T, L, Y and X, and nothing else. Any other command is a false
+trigger; note which item it came from.
 
 ## Quick checks before leaving the site
 

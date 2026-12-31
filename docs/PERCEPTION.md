@@ -5,7 +5,7 @@ Three jobs, all built on fusing the VLP-16 lidar with the cameras:
 | Job | Used for | State |
 |---|---|---|
 | **Astronaut tracking** | Drive to the astronaut, Follow, Stay, Come (rules 1.e.v-ix) | Working in the sim: `astronaut_tracker` |
-| **Astronaut gestures** | Follow by beckoning gesture (15 points, 1.e.vi), and the other four commands | Classifier and recogniser working in the sim on stand-in keypoints; the real pose model is next |
+| **Astronaut gestures** | Follow by beckoning gesture (15 points, 1.e.vi), and the other four commands | Classifier and recogniser working in the sim on stand-in keypoints; pose model node (`astronaut_pose`) written and checked on spacesuit photos, not yet on team videos or the Jetson |
 | **Objects to pick up** | Fetch the hammer (1.e.viii), Delivery objects (1.c.iii) | Not started; meant to reuse the tracker's ground removal and clusters |
 
 ## Astronaut tracker (`astronaut_tracker`)
@@ -155,6 +155,57 @@ the chassis camera with pixel noise; joints outside the image have confidence 0.
 models don't recognise the blocky Gazebo figure, so the pose model gets tested on team videos
 and BlenderProc renders instead.
 
+### Pose model (`astronaut_pose`, `pose_estimator.py`)
+
+On the rover, `astronaut_pose` produces `/astronaut/keypoints` from the camera. In the sim,
+`astronaut_sim` does that instead, so don't run both.
+- It crops the tracker's box (`/astronaut/image_box`) out of the chassis camera image and runs
+  a YOLO pose model (default `yolo26s-pose.pt`) on the crop. Only the astronaut in the lime
+  suit is posed, so nobody else can command the rover.
+- The tracker's box is the lidar column, about 0.6 m wide. The crop is widened to 1.5x the
+  box height for arms out in a T, and raised 30% of its height for arms up.
+- The crop is scaled to the model's input (`imgsz` 640), so a far astronaut stays big enough.
+  At 15 m the astronaut is about 140 px tall in the 1600x1200 chassis image.
+- If more than one person is in the crop, it picks the one that best overlaps the tracker's
+  box.
+- Parameters: `model`, `imgsz` (640), `conf` (0.15), `rate_hz` (10), `box_max_age_s` (0.5),
+  `image_topic`, `device`.
+  - `conf` is low on purpose: the tracker has already found a suit-coloured person there, and
+    suited people often score only 0.3-0.6.
+- It needs `pip install ultralytics`. On the Jetson, export the model to TensorRT once and pass
+  the engine as `model`:
+  `yolo export model=yolo26s-pose.pt format=engine half=True imgsz=640`
+  On a laptop CPU it takes about 200 ms per frame.
+
+**Checked 2026-12-31 on photos, not yet on video or the Jetson:**
+- **NASA spacesuit field tests** (14 public-domain photos of JETT 5 in the Arizona desert and of
+  Artemis suit tests):
+  - The pose model found every suited astronaut, with sensible skeletons.
+  - The suits are bulky, with helmets, backpacks and gloves.
+  - Detection confidence was 0.36-0.93, with arm keypoints mostly over 0.9.
+  - None of their everyday work (walking, kneeling, using tools, pushing the cart, holding the
+    flag) was classed as a gesture.
+- **The same path as the node** (a narrow tracker-style box, then crop, pose and classifier)
+  gave the same result. A ROS test through the node itself (an rgb8 image plus a box in, then
+  `/astronaut/keypoints` out) gave keypoints in the right place.
+- **Flag-semaphore photos:** the keypoints followed the arms correctly, including one arm out
+  and one raised. Those aren't our gestures, and none was classed as one.
+- **Warning, full animal costumes:** people in mascot costumes in a clear T-pose were not
+  detected at all, even cropped and at confidence 0.01.
+  - The normal object detector called them teddy bears.
+  - A spacesuit is human-shaped and works, as above. But if the competition suit hides the
+    body shape (very baggy, an odd helmet), check it early.
+  - The fix would be fine-tuning the pose model on BlenderProc renders of the suit, which come
+    with exact keypoints from the rig.
+
+**Recorded videos:** `tools/gesture_video.py` runs the same pose code and the classifier on the
+team's clips ([GESTURE_RECORDING.md](GESTURE_RECORDING.md)).
+- It writes a keypoints file and a per-frame pose/command CSV for each clip, plus an annotated
+  video with `--annotate`.
+- It prints each command with its time.
+- Rerunning it on the saved `.keypoints.jsonl` files repeats only the classifier, in seconds,
+  for tuning thresholds.
+
 ### Tested 2026-12-30
 
 **Unit tests (`test/test_gesture_classifier.py`, 13 pass):**
@@ -181,12 +232,13 @@ rover would stop itself.
 ## Next
 
 - **Gestures, the real pose model:**
-  - A node that crops the tracker's image box and runs a pose model (e.g. YOLOv8n-pose with
-    TensorRT on the Orin), publishing `/astronaut/keypoints`.
-  - Measure on team videos in normal clothes, recorded following
+  - Run `tools/gesture_video.py` on team videos in normal clothes, recorded following
     [GESTURE_RECORDING.md](GESTURE_RECORDING.md), then tune the thresholds.
+  - Export to TensorRT on the Jetson and time it.
+  - The labelling script for the spoken cues in the videos.
   - BlenderProc renders of Mixamo characters in a lime suit doing the gestures, rendered on
-    the main PC with the NVIDIA GPU.
+    the main PC with the NVIDIA GPU. They test the pose model on the actual suit look, and
+    can fine-tune it if needed.
 - **Objects:**
   - A detector for the rock pick hammer (and Delivery objects) on the camera.
   - The lidar clusters on the ground give its exact position for the arm.

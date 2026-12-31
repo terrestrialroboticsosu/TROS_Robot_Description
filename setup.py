@@ -48,6 +48,7 @@ setup(
             'astronaut_tracker = tros_sldworks_pkg.astronaut_tracker:main',
             'astronaut_sim = tros_sldworks_pkg.astronaut_sim:main',
             'gesture_recognizer = tros_sldworks_pkg.gesture_recognizer:main',
+            'astronaut_pose = tros_sldworks_pkg.astronaut_pose:main',
         ],
     },
 )
